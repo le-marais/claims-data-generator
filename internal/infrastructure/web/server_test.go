@@ -170,8 +170,8 @@ func TestGenerateScoresCommercialAgainstItsPool(t *testing.T) {
 	}
 	body["preset"], body["params"], body["initial_book_size"] = "motor-commercial", params, 100
 	r := realismOf(t, body)
-	if !r.Scored || r.Reference.Label != "commercial auto liability" || r.Reference.Companies != 42 || r.Reference.MinPremium != 1e6 {
-		t.Fatalf("realism = %+v, want scored against the 42 commercial auto companies of $1m a year and up", r)
+	if !r.Scored || r.Reference.Label != "commercial auto liability" || r.Reference.Companies != 41 || r.Reference.MinPremium != 1e6 {
+		t.Fatalf("realism = %+v, want scored against the 41 commercial auto companies of $1m a year and up", r)
 	}
 }
 

@@ -391,9 +391,9 @@ func TestPersonalMotorPool(t *testing.T) {
 	}
 }
 
-// The commercial auto pool is the complete companies inside Meyers' limits
-// for the line that write at least $1m a year. No reinsurer passes the
-// limits, so none is excluded by name.
+// The commercial auto pool is the complete companies with clean triangles
+// inside Meyers' limits for the line that write at least $1m a year. No
+// reinsurer passes the limits, so none is excluded by name.
 func TestCommercialAutoPool(t *testing.T) {
 	all, err := schedulep.LoadFS(refdata.Files, refdata.LineFiles[application.CommercialAuto])
 	if err != nil {
@@ -409,7 +409,7 @@ func TestCommercialAutoPool(t *testing.T) {
 		"2712", "3240", "4839", "5185", "6408", "6947", "7080", "8079", "10022", "11126",
 		"12866", "13439", "13501", "13528", "13889", "14044", "14176", "14257", "14370", "18163",
 		"18767", "19020", "20690", "21172", "21270", "23574", "23663", "31550", "40568", "41300",
-		"44130", "44415",
+		"44415",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("pool = %v\nwant %v", got, want)
@@ -421,6 +421,8 @@ func TestCommercialAutoPool(t *testing.T) {
 	for name, want := range map[string]string{
 		"1716":  "too small (mean net premium 913)",
 		"27065": "too small (mean net premium 999)",
+		// Inside the limits, but its 2004 bulk reserve exceeds its incurred.
+		"44130": "negative cumulative incurred in accident year 2004 at lag 1",
 	} {
 		if reasons[name] != want {
 			t.Errorf("company %s: Reason = %q, want %q", name, reasons[name], want)
