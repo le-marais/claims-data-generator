@@ -20,6 +20,9 @@ Each file has one row per company (`GRCODE`, `GRNAME`), accident year and
 development lag, in thousands of dollars. Losses are net of reinsurance and
 include defence and cost containment: `CumPaidLoss` is paid, and
 `IncurredLosses` is incurred including `BulkLoss`, the bulk and IBNR reserves.
+The reader takes `IncurredLosses` less `BulkLoss` (Part 2 less Part 4) as
+incurred, the reported incurred Meyers uses (CAS Monograph 1, 2015, section
+2), so the realism gate never sees the bulk and IBNR reserves.
 `EarnedPremDIR`, `EarnedPremCeded` and `EarnedPremNet` are the accident year's
 direct and assumed, ceded and net earned premium, repeated on every lag. Lags
 after the 2007 valuation come from later annual statements, so every accident

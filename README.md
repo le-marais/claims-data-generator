@@ -530,11 +530,12 @@ at age 10, so the check drops generated development after age 10 rather than
 folding it into the last age, and completes each company's triangles to age 10
 with its later reported development: every accident year is compared at the same
 age on both sides, and the loss ratio is not scored on immature recent years.
-Incurred development is scored on each company's case incurred, Schedule P
-incurred less its bulk and IBNR reserves (Part 2 less Part 4), against the
-generated paid plus case: neither side counts claims not yet reported, and a
-company's bulk reserve, held early and released later, does not move the
-factors. A backstop filter drops any company carrying no scorable signal, and
+Incurred is reported incurred on both sides, as Meyers defines incurred
+losses: each company's Schedule P incurred less its bulk and IBNR reserves
+(Part 2 less Part 4), against the generated paid plus case. Neither side
+counts claims not yet reported, a company's bulk reserve, held early and
+released later, does not move the incurred factors, and the loss ratio and
+its drift are taken on reported incurred at age 10. A backstop filter drops any company carrying no scorable signal, and
 the full min/max range is shown for context. The paid comparison is net of
 recoveries, matching how Schedule P reports paid losses. This runs as a test
 gate (`TestPresetsAreRealistic`, for every preset across several seeds). The

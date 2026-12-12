@@ -58,7 +58,7 @@ func EvaluateRealism(ds Dataset, startYear, years int, sections []int, refs []tr
 // bent to liability development speed. Paid is net of salvage
 // and subrogation to match Schedule P, which reports paid losses net of
 // recoveries. Incurred is paid plus case, the counterpart of the reference's
-// case incurred (MR-16).
+// reported incurred (MR-16).
 //
 // The triangles are the monthly grid coarsened to annual, like every other
 // aggregate view. Schedule P is an accident-year presentation, so the
