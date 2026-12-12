@@ -20,7 +20,7 @@ import (
 // It guards against unintended changes to the generated data or its CSV
 // encoding. If a change to the output is intentional, regenerate this digest
 // by running the test once (it prints the actual value) and paste it back in.
-const wantHash = "a7fa5fd5123f1dfed2dcacae5a0c0f4fc00faba8572d18a31b397076b0d108bc"
+const wantHash = "879e600cb1a508682b46a0fbccc9b14654348619513a6ef3439c90014adf0393"
 
 func TestGoldenCSVBytes(t *testing.T) {
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(1), request(t))
@@ -49,7 +49,7 @@ func TestGoldenCSVBytes(t *testing.T) {
 // small deterministic dataset. Regenerate it the same way as wantHash: run the
 // test once, it prints the actual value, paste it back in. Do not update it to
 // hide an unintended change.
-const wantAggregateHash = "4e9ef13b870a8480877368afaf9074004edd5b9a9eee8b0722a84ec8831198f2"
+const wantAggregateHash = "14912606a11547c58235d6152a1ef7565eb8738353f1e8de713c46c76ac843b9"
 
 func TestGoldenAggregateCSVBytes(t *testing.T) {
 	req := request(t)
@@ -94,7 +94,7 @@ func TestGoldenAggregateCSVBytes(t *testing.T) {
 // Regenerate it the same way as wantHash: run the test once, it prints the
 // actual value, paste it back in. Do not update it to hide an unintended
 // change.
-const wantAnnualHash = "0af6541c7b7362de2e317e1fbf8e38412377429d31471e808d393af326eed4e3"
+const wantAnnualHash = "444eac52403b3b4f5218528283bed361dac49cf2c3e91d80c518e03f1ec53cc5"
 
 // wantCommercialAnnualHash pins the same cells for the commercial motor
 // preset, whose calibration depends on them in the same way. Regenerate it

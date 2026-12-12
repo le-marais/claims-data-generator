@@ -194,6 +194,15 @@ claims:
     # on its largest payment, the settlement of general damages, at about
     # 60% of the cost (share 0.6); none is a lump sum by rule. Its settlement
     # is judgement.
+    # Injury cases open further short of cost than the book's (see runoff):
+    # case_adequacy_mean 1.5 opens them at about two thirds of the true cost,
+    # as injury reserves are set before treatment and general damages are
+    # known, and strengthens them over the claim's life. Injury is the only
+    # scored section still open after the first year, so it alone drives the
+    # incurred factors from age 2 on. 1.5 was set by calibration: it puts
+    # the incurred factor at every age within about a tenth of its band of
+    # the pool's median company, where the book's 1.05 left the factors at
+    # ages 1-4 in the bottom fifth of their bands.
     # Re-run the realism gate after any change to either third-party section.
     - name: third_party_injury
       base_frequency: 0.010
@@ -208,6 +217,7 @@ claims:
         size_elasticity: 0.25
         risk_loading: 0.3
       settlement: {lump_sum_probability: 0, share: 0.6, concentration: 4}
+      case_adequacy_mean: 1.5
     # Weather: hail and storm damage to the insured vehicle, in events. Own
     # damage stays at collision and the other perils, so weather adds to it.
     # 4 events a year (Poisson), each lasting 3 days and starting in the
@@ -293,9 +303,10 @@ claims:
 # over each claim's life, reaching parity at close, so incurred development
 # carries a persistent signal for IBNER methods to find. 1.05 opens cases
 # about 5% deficient, so incurred develops a little upward as cases
-# strengthen, the shape Schedule P Part 1B's case incurred shows (a median
-# factor of about 1.12 from age 1 to 2); it also keeps the incurred factor
-# at age 2-3 off the pool's low edge.
+# strengthen. Third-party injury overrides it with 1.5 (see its section),
+# which gives the scored book the shape Schedule P Part 1B's reported
+# incurred shows: a median factor of about 1.12 from age 1 to 2 and 1.03
+# from age 2 to 3.
 # Interim payments fall at a Poisson rate of payments_per_year while a claim
 # is open, unless its section's settlement makes it a lump sum, and share
 # what the settlement leaves by Dirichlet weights. concentration 4 splits it
