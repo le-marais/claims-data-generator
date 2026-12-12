@@ -13,6 +13,8 @@ func steadyRef(name string) triangle.ReferenceSet {
 	return triangle.ReferenceSet{
 		Name:          name,
 		Paid:          triangle.Triangle{StartYear: 1998, Cells: [][]float64{{50, 80}, {55}}},
+		Incurred:      triangle.Triangle{StartYear: 1998, Cells: [][]float64{{70, 85}, {75}}},
+		DevelopedPaid: triangle.Triangle{StartYear: 1998, Cells: [][]float64{{50, 80}, {55, 85}}},
 		EarnedPremium: []float64{100, 110},
 		DirectPremium: []float64{125, 137.5},
 	}
@@ -32,6 +34,23 @@ func TestReferenceCriteriaReason(t *testing.T) {
 	}{
 		{"steady book", func(*triangle.ReferenceSet) {}, ""},
 		{"excluded by name", func(r *triangle.ReferenceSet) { r.Name = "9" }, "reinsurer"},
+		// A negative cumulative amount, observed or developed, is a
+		// reporting error.
+		{"negative observed incurred", func(r *triangle.ReferenceSet) {
+			r.Incurred.Cells[1][0] = -10
+		}, "negative cumulative incurred in accident year 1999 at lag 1"},
+		{"negative developed paid", func(r *triangle.ReferenceSet) {
+			r.DevelopedPaid.Cells[1][1] = -1
+		}, "negative cumulative paid in accident year 1999 at lag 2"},
+		{"empty paid row", func(r *triangle.ReferenceSet) {
+			r.Paid.Cells[1][0] = 0
+		}, "no paid in accident year 1999"},
+		{"empty incurred row", func(r *triangle.ReferenceSet) {
+			r.Incurred.Cells[0] = []float64{0, 0}
+		}, "no incurred in accident year 1998"},
+		{"zero cell in a row with claims", func(r *triangle.ReferenceSet) {
+			r.Paid.Cells[0][0] = 0
+		}, ""},
 		{"no direct premium", func(r *triangle.ReferenceSet) { r.DirectPremium = nil }, "no net and direct premium for every accident year"},
 		{"zero net premium", func(r *triangle.ReferenceSet) { r.EarnedPremium[1] = 0 }, "premium not positive in accident year 1999"},
 		// Net premium 100 then 300: mean 200, standard deviation 100.

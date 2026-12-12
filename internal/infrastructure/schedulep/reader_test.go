@@ -38,12 +38,12 @@ func TestLoadBuildsTheValuationTriangleAndItsDevelopment(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []triangle.ReferenceSet{{
-		Name:              "1",
-		Company:           "One",
-		Paid:              triangle.Triangle{StartYear: 2000, Cells: [][]float64{{20, 45}, {25}}},
-		Incurred:          triangle.Triangle{StartYear: 2000, Cells: [][]float64{{60, 55}, {70}}},
-		CaseIncurred:      triangle.Triangle{StartYear: 2000, Cells: [][]float64{{50, 53}, {58}}},
-		DevelopedIncurred: triangle.Triangle{StartYear: 2000, Cells: [][]float64{{60, 55}, {70, 66}}},
+		Name:    "1",
+		Company: "One",
+		Paid:    triangle.Triangle{StartYear: 2000, Cells: [][]float64{{20, 45}, {25}}},
+		// Incurred is the file's incurred less its bulk and IBNR reserves.
+		Incurred:          triangle.Triangle{StartYear: 2000, Cells: [][]float64{{50, 53}, {58}}},
+		DevelopedIncurred: triangle.Triangle{StartYear: 2000, Cells: [][]float64{{50, 53}, {58, 63}}},
 		DevelopedPaid:     triangle.Triangle{StartYear: 2000, Cells: [][]float64{{20, 45}, {25, 50}}},
 		EarnedPremium:     []float64{90, 108},
 		DirectPremium:     []float64{100, 120},
@@ -90,9 +90,9 @@ func TestLoadFileReadsEveryCompleteCompany(t *testing.T) {
 	}
 	for _, ref := range refs {
 		for i, row := range ref.DevelopedIncurred.Cells {
-			if len(row) != 10 || len(ref.DevelopedPaid.Cells[i]) != 10 || len(ref.Paid.Cells[i]) != 10-i || len(ref.Incurred.Cells[i]) != 10-i || len(ref.CaseIncurred.Cells[i]) != 10-i {
-				t.Fatalf("%s origin %d: developed %d, paid %d, incurred %d, case incurred %d ages; want 10, %d, %d, %d",
-					ref.Name, 1998+i, len(row), len(ref.Paid.Cells[i]), len(ref.Incurred.Cells[i]), len(ref.CaseIncurred.Cells[i]), 10-i, 10-i, 10-i)
+			if len(row) != 10 || len(ref.DevelopedPaid.Cells[i]) != 10 || len(ref.Paid.Cells[i]) != 10-i || len(ref.Incurred.Cells[i]) != 10-i {
+				t.Fatalf("%s origin %d: developed %d, paid %d, incurred %d ages; want 10, %d, %d",
+					ref.Name, 1998+i, len(row), len(ref.Paid.Cells[i]), len(ref.Incurred.Cells[i]), 10-i, 10-i)
 			}
 		}
 	}
@@ -124,15 +124,13 @@ func TestLoadKnownCompany(t *testing.T) {
 	if got := ref.Paid.Cells[9]; !reflect.DeepEqual(got, []float64{2357}) {
 		t.Errorf("paid 2007 = %v, want [2357]", got)
 	}
-	if got := ref.Incurred.Cells[0][0]; got != 3938 {
-		t.Errorf("incurred 1998 lag 1 = %v, want 3938", got)
+	// Incurred is reported incurred: the file's incurred less its bulk and
+	// IBNR reserves, as Meyers defines it.
+	if got := ref.Incurred.Cells[0][0]; got != 3938-608 {
+		t.Errorf("incurred 1998 lag 1 = %v, want 3938 - 608", got)
 	}
-	// Case incurred is incurred less the bulk and IBNR reserves.
-	if got := ref.CaseIncurred.Cells[0][0]; got != 3938-608 {
-		t.Errorf("case incurred 1998 lag 1 = %v, want 3938 - 608", got)
-	}
-	if got := ref.CaseIncurred.Cells[9]; !reflect.DeepEqual(got, []float64{5329 - 638}) {
-		t.Errorf("case incurred 2007 = %v, want [5329 - 638]", got)
+	if got := ref.Incurred.Cells[9]; !reflect.DeepEqual(got, []float64{5329 - 638}) {
+		t.Errorf("incurred 2007 = %v, want [5329 - 638]", got)
 	}
 	// Net premium is the loss ratio's denominator; direct premium is kept
 	// for the net-to-direct ratio.
@@ -146,8 +144,8 @@ func TestLoadKnownCompany(t *testing.T) {
 	if got := dev.Cells[1][9]; got != 4000 {
 		t.Errorf("1999 developed = %v, want 4000", got)
 	}
-	if got := dev.Cells[9][0]; got != 5329 {
-		t.Errorf("2007 lag 1 = %v, want the triangle's 5329", got)
+	if got := dev.Cells[9][0]; got != 5329-638 {
+		t.Errorf("2007 lag 1 = %v, want the triangle's 5329 - 638", got)
 	}
 	if got := dev.Cells[9][9]; got != 5468 {
 		t.Errorf("2007 developed = %v, want 5468", got)
@@ -182,7 +180,7 @@ func TestLoadPools(t *testing.T) {
 	if len(pools) != len(lines) {
 		t.Fatalf("pools = %d, want one per line (%d)", len(pools), len(lines))
 	}
-	for id, want := range map[string]int{application.PrivatePassengerAuto: 45, application.CommercialAuto: 42} {
+	for id, want := range map[string]int{application.PrivatePassengerAuto: 45, application.CommercialAuto: 41} {
 		if got := len(pools[id].Refs); got != want {
 			t.Errorf("%s pool = %d companies, want %d", id, got, want)
 		}

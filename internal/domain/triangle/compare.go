@@ -17,15 +17,13 @@ type ReferenceSet struct {
 	// Company is the company's name as Schedule P reports it.
 	Company string
 	Paid    Triangle
-	// Incurred is Schedule P total incurred: paid, case, and the bulk and
-	// IBNR reserves. Its developed form is the loss ratio's numerator.
+	// Incurred is reported incurred: paid plus case on reported claims,
+	// Schedule P incurred less its bulk and IBNR reserves (Part 2 less
+	// Part 4), as Meyers (CAS Monograph 1, 2015) defines incurred losses.
+	// Its generated counterpart, paid plus case, holds no reserve for
+	// claims not yet reported, so neither side does (MR-16). Its developed
+	// form is the loss ratio's numerator.
 	Incurred Triangle
-	// CaseIncurred is Incurred less the bulk and IBNR reserves: paid plus
-	// case on reported claims, as Meyers scores incurred development. The
-	// incurred age-to-age factors are scored on it, because its generated
-	// counterpart, paid plus case, has no bulk reserve to hold and release
-	// (MR-16).
-	CaseIncurred Triangle
 	// EarnedPremium is net earned premium by accident year, the loss
 	// ratio's denominator.
 	EarnedPremium []float64
@@ -54,7 +52,7 @@ func (r ReferenceSet) developedIncurred() Triangle {
 type Comparison struct {
 	Paid Triangle
 	// Incurred is reported incurred, paid plus case, the counterpart of the
-	// reference's CaseIncurred. Its value at the last age is the loss ratio's
+	// reference's Incurred. Its value at the last age is the loss ratio's
 	// numerator, as the reference's developed incurred is.
 	Incurred      Triangle
 	EarnedPremium []float64
@@ -263,7 +261,7 @@ func CompareToReference(c Comparison, refs []ReferenceSet) Report {
 	incRef := make([]Triangle, len(refs))
 	for i, r := range refs {
 		paidRef[i] = r.Paid
-		incRef[i] = r.CaseIncurred
+		incRef[i] = r.Incurred
 	}
 	var devPaidRef []Triangle
 	for _, r := range refs {

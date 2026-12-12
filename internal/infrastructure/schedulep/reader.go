@@ -1,8 +1,9 @@
 // Package schedulep reads the CAS loss reserving database's Schedule P
 // files: one CSV per line of business, with one row per company, accident
-// year and development lag. Losses are net of reinsurance, with incurred
-// including bulk and IBNR reserves; premium is direct and net. The reference
-// sets built from them back the realism gate.
+// year and development lag. Losses are net of reinsurance; premium is direct
+// and net. Incurred is read as reported incurred, the file's incurred less
+// its bulk and IBNR reserves, as Meyers (CAS Monograph 1, 2015) defines it.
+// The reference sets built from them back the realism gate.
 package schedulep
 
 import (
@@ -24,8 +25,10 @@ import (
 // numeric are the CAS columns read as numbers.
 var numeric = []string{"GRCODE", "AccidentYear", "DevelopmentLag", "IncurredLosses", "BulkLoss", "CumPaidLoss", "EarnedPremDIR", "EarnedPremNet"}
 
+// cell is one accident year and lag. incurred is reported incurred: paid
+// plus case reserves, without the bulk and IBNR reserves.
 type cell struct {
-	incurred, bulk, paid, direct, net float64
+	incurred, paid, direct, net float64
 }
 
 type company struct {
@@ -111,7 +114,7 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 		if _, dup := co.cells[key]; dup {
 			return nil, fmt.Errorf("line %d: duplicate row for company %d, accident year %d, lag %d", line, code, year, lag)
 		}
-		co.cells[key] = cell{incurred: v["IncurredLosses"], bulk: v["BulkLoss"], paid: v["CumPaidLoss"], direct: v["EarnedPremDIR"], net: v["EarnedPremNet"]}
+		co.cells[key] = cell{incurred: v["IncurredLosses"] - v["BulkLoss"], paid: v["CumPaidLoss"], direct: v["EarnedPremDIR"], net: v["EarnedPremNet"]}
 		firstYear, lastYear = min(firstYear, year), max(lastYear, year)
 	}
 	if len(companies) == 0 {
@@ -135,16 +138,16 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 	return refs, nil
 }
 
-// referenceSet builds the company's paid, incurred and case incurred
-// triangles valued at the end of the last accident year, its paid and
-// incurred developed to the last lag, and its premium by accident year. ok is false when any cell is missing.
+// referenceSet builds the company's paid and reported incurred triangles
+// valued at the end of the last accident year, both developed to the last
+// lag, and its premium by accident year. ok is false when any cell is
+// missing.
 func (c *company) referenceSet(firstYear, years int) (triangle.ReferenceSet, bool) {
 	ref := triangle.ReferenceSet{
 		Name:              strconv.Itoa(c.code),
 		Company:           c.name,
 		Paid:              triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
 		Incurred:          triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
-		CaseIncurred:      triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
 		DevelopedIncurred: triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
 		DevelopedPaid:     triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
 		EarnedPremium:     make([]float64, years),
@@ -164,7 +167,6 @@ func (c *company) referenceSet(firstYear, years int) (triangle.ReferenceSet, boo
 			if lag <= years-i {
 				ref.Paid.Cells[i] = append(ref.Paid.Cells[i], v.paid)
 				ref.Incurred.Cells[i] = append(ref.Incurred.Cells[i], v.incurred)
-				ref.CaseIncurred.Cells[i] = append(ref.CaseIncurred.Cells[i], v.incurred-v.bulk)
 			}
 		}
 	}

@@ -58,7 +58,7 @@ func EvaluateRealism(ds Dataset, startYear, years int, sections []int, refs []tr
 // bent to liability development speed. Paid is net of salvage
 // and subrogation to match Schedule P, which reports paid losses net of
 // recoveries. Incurred is paid plus case, the counterpart of the reference's
-// case incurred (MR-16).
+// reported incurred (MR-16).
 //
 // The triangles are the monthly grid coarsened to annual, like every other
 // aggregate view. Schedule P is an accident-year presentation, so the
@@ -168,9 +168,10 @@ func PersonalMotorCriteria() triangle.ReferenceCriteria {
 // CommercialAutoCriteria selects the commercial auto reference pool. The two
 // coefficient-of-variation limits are Meyers' for commercial auto (CAS
 // Monograph 1, 2015, table 11). Commercial auto companies are smaller than
-// personal auto ones: of the 54 inside the limits, a $5m floor keeps 25, too
-// few for steady P5-P95 bands, so the floor is $1m. No reinsurer passes the
-// limits. Of the 137 complete companies, 42 are selected.
+// personal auto ones: of the 52 with clean triangles inside the limits, a
+// $5m floor keeps 25, too few for steady P5-P95 bands, so the floor is $1m.
+// No reinsurer passes the limits. Of the 137 complete companies, 41 are
+// selected; 44130 would be a 42nd but reports negative incurred.
 func CommercialAutoCriteria() triangle.ReferenceCriteria {
 	return triangle.ReferenceCriteria{
 		MaxPremiumCV:     0.399,

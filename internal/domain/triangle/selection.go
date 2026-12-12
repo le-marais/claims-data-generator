@@ -3,12 +3,13 @@ package triangle
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // ReferenceCriteria picks the reference companies that make a fair benchmark:
-// books that did not change their business or their reinsurance over the
-// accident years, large enough that their factors are not mostly claim
-// sampling noise. The two coefficients of variation are the tests Meyers used
+// books with clean triangles that did not change their business or their
+// reinsurance over the accident years, large enough that their factors are
+// not mostly claim sampling noise. The two coefficients of variation are the tests Meyers used
 // to select Schedule P triangles (CAS Monograph 1, 2015, appendix A). A zero
 // bound switches its rule off.
 type ReferenceCriteria struct {
@@ -29,11 +30,21 @@ type ReferenceCriteria struct {
 	Exclude map[string]string
 }
 
-// Reason says why c leaves r out, or returns "" when c selects r. Every
-// accident year's net and direct premium must be positive, because the
+// Reason says why c leaves r out, or returns "" when c selects r.
+//
+// Two data-quality rules always apply, the first two of the dataset
+// selection in the multiplicative-error chain ladder paper (reserving-papers,
+// appendix "Dataset selection"): no cumulative paid or incurred is negative,
+// observed or developed, and no accident year's observed paid or incurred is
+// zero throughout. A negative cumulative amount is a reporting error, not
+// development, and an empty row is a book too small to have claims. Every
+// accident year's net and direct premium must also be positive, because the
 // ratios and the loss ratio need them.
 func (c ReferenceCriteria) Reason(r ReferenceSet) string {
 	if why, ok := c.Exclude[r.Name]; ok {
+		return why
+	}
+	if why := dataQualityReason(r); why != "" {
 		return why
 	}
 	if len(r.EarnedPremium) == 0 || len(r.DirectPremium) != len(r.EarnedPremium) {
@@ -54,6 +65,36 @@ func (c ReferenceCriteria) Reason(r ReferenceSet) string {
 	}
 	if m := average(r.EarnedPremium); m < c.MinMeanPremium {
 		return fmt.Sprintf("too small (mean net premium %.0f)", m)
+	}
+	return ""
+}
+
+// dataQualityReason says why r's triangles are unusable, or returns "".
+func dataQualityReason(r ReferenceSet) string {
+	measures := []struct {
+		name                string
+		observed, developed Triangle
+	}{
+		{"paid", r.Paid, r.DevelopedPaid},
+		{"incurred", r.Incurred, r.DevelopedIncurred},
+	}
+	for _, m := range measures {
+		for _, t := range []Triangle{m.observed, m.developed} {
+			for i, row := range t.Cells {
+				for lag, v := range row {
+					if v < 0 {
+						return fmt.Sprintf("negative cumulative %s in accident year %d at lag %d", m.name, t.StartYear+i, lag+1)
+					}
+				}
+			}
+		}
+	}
+	for _, m := range measures {
+		for i, row := range m.observed.Cells {
+			if len(row) > 0 && !slices.ContainsFunc(row, func(v float64) bool { return v != 0 }) {
+				return fmt.Sprintf("no %s in accident year %d", m.name, m.observed.StartYear+i)
+			}
+		}
 	}
 	return ""
 }

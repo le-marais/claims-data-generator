@@ -522,7 +522,7 @@ function renderRealism(r) {
   const scored = names.length
     ? `Scored on the ${names.join(" and ")} ${names.length > 1 ? "sections" : "section"} alone, their claims against their share of premium: the Schedule P ${ref.label} reference has no physical damage in it, so the preset scores these sections against it. ${pool}`
     : `Scored on the whole book against the Schedule P ${ref.label} reference. ${pool}`;
-  scope.textContent = `${scored} The loss ratio band uses each company's loss ratio developed to age 10. The incurred factors compare generated paid plus case with Schedule P incurred less its bulk and IBNR reserves. The drift band is each company's drift over the reference median, which leaves out the market cycle the companies share.`;
+  scope.textContent = `${scored} Reference incurred is Schedule P incurred less its bulk and IBNR reserves, as Meyers (2015) defines it, so it compares with generated paid plus case. The loss ratio band uses each company's reported incurred loss ratio at age 10. The drift band is each company's drift over the reference median, which leaves out the market cycle the companies share.`;
   panel.append(
     banner,
     scope,
