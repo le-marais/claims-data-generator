@@ -4,13 +4,7 @@ Guidance for AI coding agents working in this repository. Human contributors may
 
 ## What this is
 
-`claimsgen` is a local Go CLI (with an optional browser UI) that generates realistic, fully synthetic insurance claims data for reserving demos and tests. One run produces five linked CSVs for a class of business:
-
-- `policies.csv` - the book of policies per calendar year (fleet, cover dates, sum insured, excess, risk factor, premium)
-- `claims.csv` - claim events (occurrence, report and close dates, initial case estimate)
-- `transactions.csv` - each claim's case estimate movements, payments, and recoveries over its lifetime
-- `triangles.csv` - incremental monthly development triangles by origin month (paid, paid net of recoveries, incurred, reported claim counts)
-- `exposure.csv` - exposure by origin month (premium, exposure units in policy-years, policy count)
+`claimsgen` is a local Go CLI (with an optional browser UI) that generates realistic, fully synthetic insurance claims data for reserving demos and tests. One run produces linked CSVs for a class of business; `README.md` lists each file and its columns.
 
 Nothing in the output is real, so there are no data governance concerns. See `docs/mission.md` for the full pitch and `docs/roadmap.md` for direction.
 
@@ -22,40 +16,16 @@ Nothing in the output is real, so there are no data governance concerns. See `do
 
 ## Tech stack
 
-- **Language:** Go 1.26.4 or later (see `go.mod`; module path `github.com/le-marais/claimsgen`)
 - **Dependencies:** kept deliberately small - `gonum.org/v1/gonum` (distributions and randomness) and `gopkg.in/yaml.v3` (config). Prefer the standard library; do not add dependencies without a clear reason.
 - **UI:** a self-contained web server (`net/http`) serving embedded static assets (plain HTML/CSS/JS, no framework or build step)
-- **Data:** Schedule P reference data and the presets are embedded in the binary via `go:embed`, so the built binary is fully self-contained.
 
 ## Architecture
 
 The layout is domain-driven. Respect the dependency direction: `domain` depends on nothing outside itself, `application` orchestrates the domain, `infrastructure` adapts the outside world.
 
-- `cmd/claimsgen/` - entry point. Two subcommands: `generate` and `ui`.
-- `internal/domain/` - the simulation model, no outside dependencies:
-  - `claim/` - claim events, inflation, close lag, reopening
-  - `policy/` - the policy book
-  - `transaction/` - case estimate runoff and recoveries
-  - `lob/` - the `LineOfBusiness` parameter object that drives all behavior
-  - `triangle/` - development triangles and comparison
-  - `shared/` - dates, money, distributions, randomness helpers
-- `internal/application/` - use cases: `GenerateDataset`, summary stats, histograms, and the realism check.
-- `internal/infrastructure/` - adapters: `config` (YAML plus the embedded presets and their realism profiles), `csv` (writer), `schedulep` (reference-data reader and pool loader), `random` (gonum-backed source), `web` (server, view models, static assets).
-- `data/reference/` - the CAS Schedule P files (private passenger auto and commercial auto embedded) and their provenance.
-- `docs/` - the five living docs (mission, roadmap, architecture, review, todo) plus historical records; see "Living docs".
 - `tools/` - dev-only helpers, not part of the binary: `screenshots/` (a Node script that regenerates the README screenshots). The Node dependency there does not contradict the no-build-step UI.
 
 ## Build, run, test
-
-```bash
-go build ./cmd/claimsgen        # build the binary
-./claimsgen generate            # generate the five CSVs into ./output using the embedded motor-personal preset (--preset motor-commercial for the other)
-./claimsgen ui                  # serve the browser UI on http://127.0.0.1:8080 (--port to change)
-
-go test ./...                   # run all tests
-go vet ./...                    # vet
-golangci-lint run ./...         # lint (config in .golangci.yml)
-```
 
 Run `go test` and `go vet` before claiming work is done. CI (`.github/workflows/ci.yml`) runs gofmt, `go vet`, `go test` on Go 1.26.x and stable, `govulncheck` and `golangci-lint` on every pull request and on `main`; a PR is not ready to merge until it is green.
 
