@@ -180,7 +180,7 @@ func TestLoadPools(t *testing.T) {
 	if len(pools) != len(lines) {
 		t.Fatalf("pools = %d, want one per line (%d)", len(pools), len(lines))
 	}
-	for id, want := range map[string]int{application.PrivatePassengerAuto: 45, application.CommercialAuto: 42} {
+	for id, want := range map[string]int{application.PrivatePassengerAuto: 45, application.CommercialAuto: 41} {
 		if got := len(pools[id].Refs); got != want {
 			t.Errorf("%s pool = %d companies, want %d", id, got, want)
 		}

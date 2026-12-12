@@ -168,9 +168,10 @@ func PersonalMotorCriteria() triangle.ReferenceCriteria {
 // CommercialAutoCriteria selects the commercial auto reference pool. The two
 // coefficient-of-variation limits are Meyers' for commercial auto (CAS
 // Monograph 1, 2015, table 11). Commercial auto companies are smaller than
-// personal auto ones: of the 54 inside the limits, a $5m floor keeps 25, too
-// few for steady P5-P95 bands, so the floor is $1m. No reinsurer passes the
-// limits. Of the 137 complete companies, 42 are selected.
+// personal auto ones: of the 52 with clean triangles inside the limits, a
+// $5m floor keeps 25, too few for steady P5-P95 bands, so the floor is $1m.
+// No reinsurer passes the limits. Of the 137 complete companies, 41 are
+// selected; 44130 would be a 42nd but reports negative incurred.
 func CommercialAutoCriteria() triangle.ReferenceCriteria {
 	return triangle.ReferenceCriteria{
 		MaxPremiumCV:     0.399,

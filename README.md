@@ -508,7 +508,10 @@ are gross of reinsurance and exclude defence costs, which the calibration
 absorbs implicitly. The UI's triangle tab still shows the whole book.
 
 Each line's pool is the companies with every accident year known to age 10
-that its criteria select: net premium steady across the years and a steady
+that its criteria select: clean triangles, with no negative cumulative paid or
+incurred and no accident year without any, the first two dataset selection
+rules of the multiplicative-error chain ladder paper; net premium steady
+across the years and a steady
 reinsurance programme (coefficients of variation of net premium and of the
 net-to-direct premium ratio under Meyers' limits for the line, CAS Monograph
 1, 2015: 0.45 and 0.125 for personal auto, 0.399 and 0.125 for commercial
@@ -516,7 +519,7 @@ auto), at least a size floor of net premium a year, so claim sampling noise in
 small books does not set the band edges, and no reinsurers. Of 121 private
 passenger auto companies, `application.PersonalMotorCriteria` keeps 45 at $5m a
 year and up. Commercial auto companies are smaller: of 137,
-`application.CommercialAutoCriteria` keeps 42 at $1m a year and up, where a $5m
+`application.CommercialAutoCriteria` keeps 41 at $1m a year and up, where a $5m
 floor would keep 25, too few for steady P5-P95 bands. No commercial auto
 reinsurer passes the limits.
 

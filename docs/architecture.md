@@ -99,7 +99,7 @@ The ledger is each claim's event stream, and every measure folds from it: outsta
 - `Coarsen` maps both axes onto calendar periods. `AnnualTriangles` is `Coarsen(Annual, 10, true)` cumulated, the view the UI reads. The realism gate reads `Coarsen(Annual, 10, false)` cumulated, dropping development after age 10, because Schedule P values every company at age 10. New aggregate views coarsen the grid rather than re-scan the transactions.
 - `ExposureByMonth` gives premium, policy-years and policy count by origin month, and `EarnedPremiumByYear` rolls the monthly premium up by year.
 - `CompareToReference` scores paid and incurred age-to-age factors, paid to date at each age as a share of paid at the last age (`Triangle.DevelopmentShares`), the ultimate loss ratio and the loss-ratio drift, relative to the pool's median drift, against the P5-P95 bands across the reference companies, and returns a `Report`.
-- `ReferenceCriteria` picks the reference companies: steady net premium and net-to-direct ratio, a size floor and named exclusions. `SelectReferences` applies it.
+- `ReferenceCriteria` picks the reference companies: clean triangles (no negative cumulative paid or incurred, no accident year without any), steady net premium and net-to-direct ratio, a size floor and named exclusions. `SelectReferences` applies it.
 
 ### `shared` - value objects
 
