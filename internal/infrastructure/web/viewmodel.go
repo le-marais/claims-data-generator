@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/reserving"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
@@ -106,13 +107,17 @@ type projectionJSON struct {
 // coverJSON is one cover's projection. When Unavailable says why there is
 // none, its lists are empty.
 type coverJSON struct {
-	Section        string       `json:"section"`
-	Unavailable    string       `json:"unavailable"`
-	LatestPaid     []float64    `json:"latest_paid"`
-	LatestIncurred []float64    `json:"latest_incurred"`
-	Actual         []float64    `json:"actual"`
-	ActualReserve  float64      `json:"actual_reserve"`
-	Methods        []methodJSON `json:"methods"`
+	Section        string    `json:"section"`
+	Unavailable    string    `json:"unavailable"`
+	LatestPaid     []float64 `json:"latest_paid"`
+	LatestIncurred []float64 `json:"latest_incurred"`
+	Actual         []float64 `json:"actual"`
+	ActualReserve  float64   `json:"actual_reserve"`
+	// Paid and Incurred are cumulative: a row per accident year, a cell per
+	// age it has reached.
+	Paid     [][]float64  `json:"paid"`
+	Incurred [][]float64  `json:"incurred"`
+	Methods  []methodJSON `json:"methods"`
 }
 
 type methodJSON struct {
@@ -272,7 +277,7 @@ func coverView(c application.CoverProjection) coverJSON {
 			Factors:     list(m.Factors),
 			PartFactors: list(m.PartFactors),
 		}
-		if m.Unavailable == "" && (m.ID == "paid_cape_cod" || m.ID == "incurred_cape_cod") {
+		if m.Unavailable == "" && (m.ID == reserving.PaidCapeCod || m.ID == reserving.IncurredCapeCod) {
 			methods[i].LossRatio = &m.LossRatio
 		}
 	}
@@ -283,13 +288,15 @@ func coverView(c application.CoverProjection) coverJSON {
 		LatestIncurred: list(p.LatestIncurred),
 		Actual:         list(p.Actual),
 		ActualReserve:  p.ActualReserve,
+		Paid:           list(c.Paid),
+		Incurred:       list(c.Incurred),
 		Methods:        methods,
 	}
 }
 
 // list makes a nil slice encode as [] rather than null.
-func list(values []float64) []float64 {
-	return append([]float64{}, values...)
+func list[T any](values []T) []T {
+	return append([]T{}, values...)
 }
 
 // finite replaces NaN/±Inf (reachable when no reference band exists) with 0 so
@@ -311,7 +318,7 @@ func checkView(res application.RealismResult) realismJSON {
 	return realismJSON{
 		Reference:   referenceView(res.Reference),
 		Sections:    res.Sections,
-		LeftOut:     append([]string{}, res.LeftOut...), // [] rather than null
+		LeftOut:     list(res.LeftOut),
 		PaidShare:   res.PaidShare,
 		PaidATA:     ageChecksView(r.PaidATA),
 		IncurredATA: ageChecksView(r.IncurredATA),

@@ -905,12 +905,14 @@ type projectionResponse struct {
 	Years     []string `json:"years"`
 	Ages      []int    `json:"ages"`
 	Covers    []struct {
-		Section        string    `json:"section"`
-		Unavailable    string    `json:"unavailable"`
-		LatestPaid     []float64 `json:"latest_paid"`
-		LatestIncurred []float64 `json:"latest_incurred"`
-		Actual         []float64 `json:"actual"`
-		ActualReserve  float64   `json:"actual_reserve"`
+		Section        string      `json:"section"`
+		Unavailable    string      `json:"unavailable"`
+		LatestPaid     []float64   `json:"latest_paid"`
+		LatestIncurred []float64   `json:"latest_incurred"`
+		Actual         []float64   `json:"actual"`
+		ActualReserve  float64     `json:"actual_reserve"`
+		Paid           [][]float64 `json:"paid"`
+		Incurred       [][]float64 `json:"incurred"`
 		Methods        []struct {
 			ID          string    `json:"id"`
 			Unavailable string    `json:"unavailable"`
@@ -953,6 +955,13 @@ func TestProjectionMatchesTheGenerateResponse(t *testing.T) {
 	}
 	if len(got.Covers) < 2 || got.Covers[0].Section != "" {
 		t.Fatalf("covers = %+v, want the whole book then the sections", got.Covers)
+	}
+	for _, c := range got.Covers {
+		for name, tri := range map[string][][]float64{"paid": c.Paid, "incurred": c.Incurred} {
+			if len(tri) != 2 || len(tri[0]) != 2 || len(tri[1]) != 1 {
+				t.Errorf("%q: %s = %v, want rows of two cells and one", c.Section, name, tri)
+			}
+		}
 	}
 	methods := got.Covers[0].Methods
 	var ids []string
@@ -1002,7 +1011,8 @@ func TestProjectionWithNoResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range got.Covers {
-		if c.Unavailable != reserving.ErrNoFullYear.Error() || c.LatestPaid == nil || c.Methods == nil {
+		if c.Unavailable != reserving.ErrNoFullYear.Error() || c.LatestPaid == nil || c.Methods == nil ||
+			c.Paid == nil || len(c.Paid) != 0 || c.Incurred == nil || len(c.Incurred) != 0 {
 			t.Errorf("cover %+v, want the reason and empty lists", c)
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 	"github.com/le-marais/claimsgen/internal/domain/reserving"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
+	"github.com/le-marais/claimsgen/internal/domain/transaction"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
@@ -162,6 +163,103 @@ func TestProjectReservesWithAShortFirstYear(t *testing.T) {
 	}
 }
 
+// The amounts of a run starting mid-year agree with sums over its payments, and
+// its short first year, with no older year to develop it from, stays at its
+// latest amounts.
+func TestProjectReservesAmountsWithAShortFirstYear(t *testing.T) {
+	req := request(t)
+	req.Period = shared.Period{From: shared.NewMonth(1998, 7), To: shared.NewMonth(2001, 12)}
+	ds := projectionRun(t, req)
+	injury := 2
+	if name := req.LOB.Claims.Sections[injury].Name; name != "third_party_injury" {
+		t.Fatalf("section %d is %q", injury, name)
+	}
+	for _, c := range []struct {
+		name      string
+		valuation shared.Month
+		section   int // negative for the whole book
+	}{
+		{"December, whole book", shared.NewMonth(2001, 12), -1},
+		{"September, whole book", shared.NewMonth(2001, 9), -1},
+		{"September, injury", shared.NewMonth(2001, 9), injury},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			section := ""
+			if c.section >= 0 {
+				section = req.LOB.Claims.Sections[c.section].Name
+			}
+			got := cover(t, project(t, ds, req, c.valuation), section)
+			if got.Unavailable != "" {
+				t.Fatal(got.Unavailable)
+			}
+			paid, actual := directPaid(ds, req.Period.StartYear(), c.valuation, c.section)
+			p := got.Projection
+			checkAmounts(t, "latest paid", p.LatestPaid, paid)
+			checkAmounts(t, "actual", p.Actual, actual)
+			if p.LatestPaid[0] == 0 || p.LatestIncurred[0] == 0 {
+				t.Fatal("the short first year has no claims")
+			}
+			for _, m := range p.Methods {
+				latest := p.LatestPaid
+				if strings.HasPrefix(m.ID, "incurred") {
+					latest = p.LatestIncurred
+				}
+				checkAmounts(t, m.ID+" first ultimate", m.Ultimates[:1], latest[:1])
+			}
+			for _, tri := range []struct {
+				name   string
+				cells  [][]float64
+				latest []float64
+			}{{"paid", got.Paid, p.LatestPaid}, {"incurred", got.Incurred, p.LatestIncurred}} {
+				if len(tri.cells) != len(tri.latest) {
+					t.Fatalf("%s triangle has %d rows, want %d", tri.name, len(tri.cells), len(tri.latest))
+				}
+				for i, row := range tri.cells {
+					if len(row) != len(tri.cells)-i || row[len(row)-1] != tri.latest[i] {
+						t.Errorf("%s row %d = %v, want %d cells ending at %v", tri.name, i, row, len(tri.cells)-i, tri.latest[i])
+					}
+				}
+			}
+		})
+	}
+}
+
+// directPaid sums the payments on claims occurring by the valuation month, by
+// calendar year of occurrence: those made by then, and all of them.
+func directPaid(ds application.Dataset, startYear int, valuation shared.Month, section int) (paid, actual []float64) {
+	years := valuation.Year() - startYear + 1
+	paid, actual = make([]float64, years), make([]float64, years)
+	year := map[int]int{}
+	for _, c := range ds.Claims {
+		if (section < 0 || c.Section == section) && !c.OccurrenceDate.After(valuation.End()) {
+			year[c.ID] = c.OccurrenceDate.Year() - startYear
+		}
+	}
+	for _, tx := range ds.Transactions {
+		i, ok := year[tx.ClaimID]
+		if !ok || tx.Type != transaction.Payment {
+			continue
+		}
+		actual[i] += tx.Amount.Dollars()
+		if !tx.Date.After(valuation.End()) {
+			paid[i] += tx.Amount.Dollars()
+		}
+	}
+	return paid, actual
+}
+
+func checkAmounts(t *testing.T, name string, got, want []float64) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%s: %d years, want %d", name, len(got), len(want))
+	}
+	for i := range want {
+		if math.Abs(got[i]-want[i]) > 0.005 {
+			t.Errorf("%s, year %d = %.2f, want %.2f", name, i, got[i], want[i])
+		}
+	}
+}
+
 func TestProjectReservesOfOneMonth(t *testing.T) {
 	req := request(t)
 	month := shared.NewMonth(1998, 6)
@@ -206,6 +304,9 @@ func TestProjectReservesOfABinderBook(t *testing.T) {
 	for _, c := range got.Covers {
 		if want := "not available for a book with annual binders"; c.Unavailable != want {
 			t.Errorf("%q: unavailable = %q, want %q", c.Section, c.Unavailable, want)
+		}
+		if c.Paid != nil || c.Incurred != nil {
+			t.Errorf("%q: a cover with no projection has triangles", c.Section)
 		}
 	}
 }

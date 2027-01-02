@@ -24,9 +24,17 @@ type Data struct {
 	ShortFirst   bool      // the first year is short: left out of the factors and the Cape Cod ratio
 }
 
+// The methods' IDs, as Method.ID holds them.
+const (
+	PaidChainLadder     = "paid_chain_ladder"
+	IncurredChainLadder = "incurred_chain_ladder"
+	PaidCapeCod         = "paid_cape_cod"
+	IncurredCapeCod     = "incurred_cape_cod"
+)
+
 // Method is one method's result.
 type Method struct {
-	ID        string // paid_chain_ladder, incurred_chain_ladder, paid_cape_cod, incurred_cape_cod
+	ID        string
 	Ultimates []float64
 	Reserve   float64 // the ultimates less gross paid to date
 	// Factors and PartFactors are age-to-age, from all claims and from the
@@ -74,10 +82,10 @@ func Project(d Data) (Projection, error) {
 	paid := develop(d.Paid, d.PartPaid, first)
 	incurred := develop(d.Incurred, d.PartIncurred, first)
 	p.Methods = []Method{
-		paid.chainLadder("paid_chain_ladder", p.LatestPaid),
-		incurred.chainLadder("incurred_chain_ladder", p.LatestIncurred),
-		paid.capeCod("paid_cape_cod", p.LatestPaid, d.Premium, first),
-		incurred.capeCod("incurred_cape_cod", p.LatestIncurred, d.Premium, first),
+		paid.chainLadder(PaidChainLadder, p.LatestPaid),
+		incurred.chainLadder(IncurredChainLadder, p.LatestIncurred),
+		paid.capeCod(PaidCapeCod, p.LatestPaid, d.Premium, first),
+		incurred.capeCod(IncurredCapeCod, p.LatestIncurred, d.Premium, first),
 	}
 	for i := range p.Methods {
 		if m := &p.Methods[i]; m.Unavailable == "" {

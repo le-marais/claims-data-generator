@@ -105,16 +105,34 @@ func ExposureByMonth(policies []policy.Policy, startMonth shared.Month, months i
 
 // EarnedPremiumByYear spreads each policy's premium over its cover period and
 // sums the portion earned in each calendar year the period touches, counting
-// only the period's months, so a part year holds what it earned in them. It
-// rolls up ExposureByMonth on the accident basis, so the yearly and monthly
-// views agree by construction.
+// only the period's months, so a part year holds what it earned in them.
 func EarnedPremiumByYear(policies []policy.Policy, p shared.Period) []float64 {
-	monthly := ExposureByMonth(policies, p.From, p.Months(), AccidentMonth)
-	earned := make([]float64, p.Years())
-	for _, m := range monthly {
-		earned[m.Month.Year()-p.StartYear()] += m.Premium
+	total, _ := EarnedPremiumBySectionYear(policies, p)
+	return total
+}
+
+// EarnedPremiumBySectionYear is EarnedPremiumByYear with its split by section
+// of cover: sections holds one list of years per section the policies carry
+// premium for, and none when they carry no split. It rolls up ExposureByMonth
+// on the accident basis, so the yearly and monthly views agree by
+// construction. Visiting the policies is what takes the time, and one pass
+// splits every section.
+func EarnedPremiumBySectionYear(policies []policy.Policy, p shared.Period) (total []float64, sections [][]float64) {
+	total = make([]float64, p.Years())
+	for _, m := range ExposureByMonth(policies, p.From, p.Months(), AccidentMonth) {
+		year := m.Month.Year() - p.StartYear()
+		total[year] += m.Premium
+		if sections == nil && len(m.SectionPremiums) > 0 {
+			sections = make([][]float64, len(m.SectionPremiums))
+			for s := range sections {
+				sections[s] = make([]float64, p.Years())
+			}
+		}
+		for s, premium := range m.SectionPremiums {
+			sections[s][year] += premium
+		}
 	}
-	return earned
+	return total, sections
 }
 
 // overlapDays counts the days of [start, end] falling inside

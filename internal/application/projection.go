@@ -19,6 +19,11 @@ type CoverProjection struct {
 	// Section names the section of cover, and is empty for the whole book.
 	Section    string
 	Projection reserving.Projection
+	// Paid and Incurred are the cumulative triangles behind the projection:
+	// a row per accident year, a cell per age it has reached. They are nil
+	// when there is no projection.
+	Paid     [][]float64
+	Incurred [][]float64
 	// Unavailable says why there is no projection, and is empty when there is
 	// one.
 	Unavailable string
@@ -90,6 +95,8 @@ func ProjectReserves(ds Dataset, l lob.LineOfBusiness, p shared.Period, valuatio
 				cover.Unavailable = err.Error()
 			case err != nil:
 				return ReserveProjection{}, err
+			default:
+				cover.Paid, cover.Incurred = data.Paid, data.Incurred
 			}
 		}
 		out.Covers[i] = cover
@@ -98,19 +105,13 @@ func ProjectReserves(ds Dataset, l lob.LineOfBusiness, p shared.Period, valuatio
 }
 
 // earnedByCover is the premium each calendar year of the period earned in it,
-// for the whole book and then each section of cover. One pass over the
-// policies splits every section, and visiting them is what takes the time.
+// for the whole book and then each section of cover. A book with no policies
+// earned nothing on any of them.
 func earnedByCover(ds Dataset, p shared.Period, sections int) [][]float64 {
-	earned := make([][]float64, 1+sections)
-	for i := range earned {
-		earned[i] = make([]float64, p.Years())
-	}
-	for _, m := range triangle.ExposureByMonth(ds.Policies, p.From, p.Months(), triangle.AccidentMonth) {
-		year := m.Month.Year() - p.StartYear()
-		earned[0][year] += m.Premium
-		for s, premium := range m.SectionPremiums {
-			earned[1+s][year] += premium
-		}
+	total, split := triangle.EarnedPremiumBySectionYear(ds.Policies, p)
+	earned := append([][]float64{total}, split...)
+	for len(earned) < 1+sections {
+		earned = append(earned, make([]float64, p.Years()))
 	}
 	return earned
 }
