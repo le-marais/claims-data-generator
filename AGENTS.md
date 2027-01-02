@@ -9,7 +9,7 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 - Optional realism check: `go run ./cmd/claimsgen check --reference private_passenger_auto --sections third_party_property,third_party_injury`
 - One test: `go test -run TestName ./internal/<package>`
 - Quick golden check: `go test -run TestGolden ./internal/application`
-- Before a PR: `gofmt -l .` (must print nothing), `go vet ./...`, `golangci-lint run ./...`, `go test ./...` (about 40 s)
+- Before a PR: `gofmt -l .` (must print nothing), `go vet ./...`, `golangci-lint run ./...`, `go test ./...` (about 2 minutes), `node --test tools/ui-tests/*.test.js`
 
 # Workflow
 

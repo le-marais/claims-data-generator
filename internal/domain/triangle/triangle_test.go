@@ -112,7 +112,7 @@ func TestEarnedPremiumSplitsAcrossCalendarYears(t *testing.T) {
 			Premium:    shared.FromDollars(365), // one dollar per cover day
 		},
 	}
-	ep := triangle.EarnedPremiumByYear(policies, 1998, 2)
+	ep := triangle.EarnedPremiumByYear(policies, shared.CalendarYears(1998, 2))
 	// Oct 1 1998 .. Dec 31 1998 = 92 days; rest earned in 1999.
 	if !approx(ep[0], 92) {
 		t.Errorf("1998 earned premium = %v, want 92", ep[0])

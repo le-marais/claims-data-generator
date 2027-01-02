@@ -133,7 +133,7 @@ func TestExposureByMonthAddsUpPoliciesInForce(t *testing.T) {
 
 func TestEarnedPremiumByYearIsTheMonthlySumsRolledUp(t *testing.T) {
 	policies := []policy.Policy{dollarADayPolicy()}
-	yearly := triangle.EarnedPremiumByYear(policies, 1998, 2)
+	yearly := triangle.EarnedPremiumByYear(policies, shared.CalendarYears(1998, 2))
 	monthly := triangle.ExposureByMonth(policies, shared.NewMonth(1998, time.January), 24, triangle.AccidentMonth)
 	for y := 0; y < 2; y++ {
 		sum := 0.0
@@ -143,6 +143,77 @@ func TestEarnedPremiumByYearIsTheMonthlySumsRolledUp(t *testing.T) {
 		if !approx(yearly[y], sum) {
 			t.Errorf("year %d: yearly = %v, monthly sum = %v", 1998+y, yearly[y], sum)
 		}
+	}
+}
+
+// The split by section covers the same months as the total. The policy earns a
+// dollar a day, a fifth of it on the first section.
+func TestEarnedPremiumBySectionYear(t *testing.T) {
+	split := dollarADayPolicy()
+	split.SectionPremiums = []shared.Money{shared.FromDollars(73), shared.FromDollars(292)}
+	period := shared.Period{From: shared.NewMonth(1998, time.December), To: shared.NewMonth(1999, time.January)}
+	for _, tc := range []struct {
+		name     string
+		policies []policy.Policy
+		total    []float64
+		sections [][]float64
+	}{
+		{"split", []policy.Policy{split, split}, []float64{62, 62}, [][]float64{{12.4, 12.4}, {49.6, 49.6}}},
+		{"no split", []policy.Policy{dollarADayPolicy()}, []float64{31, 31}, nil},
+		{"no policies", nil, []float64{0, 0}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			total, sections := triangle.EarnedPremiumBySectionYear(tc.policies, period)
+			if len(sections) != len(tc.sections) {
+				t.Fatalf("%d sections, want %d", len(sections), len(tc.sections))
+			}
+			got, want := append([][]float64{total}, sections...), append([][]float64{tc.total}, tc.sections...)
+			for i := range want {
+				if len(got[i]) != len(want[i]) {
+					t.Fatalf("row %d has %d years, want %d", i, len(got[i]), len(want[i]))
+				}
+				for y := range want[i] {
+					if !approx(got[i][y], want[i][y]) {
+						t.Errorf("row %d year %d = %v, want %v", i, y, got[i][y], want[i][y])
+					}
+				}
+			}
+		})
+	}
+}
+
+// A part year holds the premium earned in its own calendar months: the split is
+// by calendar year, never by 12 months from the period's start. The policy earns
+// a dollar a day from 1 October 1998, so each figure is a day count.
+func TestEarnedPremiumByYearSplitsByCalendarYear(t *testing.T) {
+	policies := []policy.Policy{dollarADayPolicy()}
+	for _, tc := range []struct {
+		name   string
+		period shared.Period
+		want   []float64
+	}{
+		{
+			"one month either side of a year end",
+			shared.Period{From: shared.NewMonth(1998, time.December), To: shared.NewMonth(1999, time.January)},
+			[]float64{31, 31},
+		},
+		{
+			"a July start", // October to December, then January to June
+			shared.Period{From: shared.NewMonth(1998, time.July), To: shared.NewMonth(1999, time.June)},
+			[]float64{31 + 30 + 31, 31 + 28 + 31 + 30 + 31 + 30},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := triangle.EarnedPremiumByYear(policies, tc.period)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d years, want %d", len(got), len(tc.want))
+			}
+			for i := range tc.want {
+				if !approx(got[i], tc.want[i]) {
+					t.Errorf("year %d = %v, want %v", tc.period.StartYear()+i, got[i], tc.want[i])
+				}
+			}
+		})
 	}
 }
 

@@ -18,18 +18,25 @@
       <fieldset class="run-flags">
         <legend>Run</legend>
         <label>Seed <input type="number" id="seed" value="1" min="0" step="1" required></label>
-        <label>Start year <input type="number" id="start-year" value="1998" step="1" required></label>
-        <label>Years <input type="number" id="years" value="10" min="1" step="1" required></label>
-        <label title="Policies written in the first year; on a fleet book, fleets">Initial book size <input type="number" id="initial-book-size" value="20000" min="1" step="1" required></label>
+        <div class="field">From <span id="from-field"></span></div>
+        <div class="field">To <span id="to-field"></span></div>
+        <label title="Policies written in the first calendar year; on a fleet book, fleets">Initial book size <input type="number" id="initial-book-size" value="20000" min="1" step="1" required></label>
         <label>Origin basis <select id="origin-basis">
           <option value="accident" selected>Accident month</option>
           <option value="underwriting">Underwriting month</option>
         </select></label>
       </fieldset>
+      <fieldset class="changes">
+        <legend>Changes over time</legend>
+        <div id="change-rows"></div>
+        <button type="button" id="add-change" class="small-btn" disabled>+ Add change</button>
+        <div id="change-problem" class="change-problem" role="status"></div>
+        <p class="change-note">Claims changes are not priced: premium does not allow for them.</p>
+      </fieldset>
       <details id="params-details">
         <summary>Line of business parameters</summary>
         <div id="params-form"></div>
-        <button type="button" id="reset-params">Reset to preset defaults</button>
+        <button type="button" id="reset-params" class="small-btn">Reset to preset defaults</button>
       </details>
       <button type="submit" id="generate-btn">Generate</button>
       <button type="button" id="cancel-btn" hidden>Cancel</button>
@@ -51,16 +58,27 @@
           <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
         </div>
       </div>
-      <p class="run-note">The tabs below show the fully developed run: every claim runs to closure. To reserve it, download the data as at a year end, and keep the fully developed data to compare with.</p>
+      <p class="run-note">Projected vs actual values the run at a month end. The other tabs show it fully developed: every claim runs to closure. To reserve it yourself, download the data as at a month end, and keep the fully developed data to compare with.</p>
       <nav class="tabs" id="tabs">
         <button type="button" data-tab="summary" class="active">Summary</button>
         <button type="button" data-tab="triangles">Triangles</button>
         <button type="button" data-tab="distributions">Distributions</button>
+        <button type="button" data-tab="projection">Projected vs actual</button>
         <button type="button" data-tab="check">Realism check</button>
       </nav>
       <section id="tab-summary" class="tab-panel"></section>
       <section id="tab-triangles" class="tab-panel" hidden></section>
       <section id="tab-distributions" class="tab-panel" hidden></section>
+      <section id="tab-projection" class="tab-panel" hidden>
+        <div class="projection-controls">
+          <label>Valued at <select id="projection-month" title="The methods see only what was known at this month end."></select></label>
+          <label>Cover <select id="projection-cover"></select></label>
+          <span id="projection-status" role="status"></span>
+        </div>
+        <div id="projection-error" class="error-banner" role="alert" hidden></div>
+        <div id="projection-result"></div>
+        <p class="projection-note">These methods are applied mechanically, with no actuarial judgement. The actual is what this simulation's claims went on to cost, not a forecast of a real book. One run is partly luck: try another seed before trusting a small difference.</p>
+      </section>
       <section id="tab-check" class="tab-panel" hidden>
         <p class="check-intro">Optional. Compare this run's claims development and loss ratio with US insurers' published results (Schedule P, accident years 1998-2007). It is a sense check of your settings, not a requirement: a run can sit outside the range for good reasons.</p>
         <form id="check-form" class="check-form">
@@ -79,6 +97,9 @@
   </main>
 </div>
 <div id="tooltip" class="tooltip" hidden></div>
+<script src="months.js"></script>
+<script src="changes.js"></script>
+<script src="projection.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

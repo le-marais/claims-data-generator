@@ -34,8 +34,9 @@ go build ./cmd/claimsgen
 ./claimsgen ui
 ```
 
-Open `http://127.0.0.1:8080`, choose a preset and hit Generate. On Windows the
-program is `claimsgen.exe`.
+Open `http://127.0.0.1:8080`, choose a preset and hit Generate, then
+[tune the simulation](#tune-a-simulation). On Windows the program is
+`claimsgen.exe`.
 
 To write the files from the command line instead:
 
@@ -43,8 +44,91 @@ To write the files from the command line instead:
 ./claimsgen generate
 ```
 
-That writes the default personal motor book, 10 years from 1998 starting at
-20,000 policies, into `./output/` (about 28 MB).
+That writes the default personal motor book, January 2017 to December 2026 with
+20,000 policies written in 2017, into `./output/` (about 28 MB).
+
+## Tune a simulation
+
+The browser page lets you change what happens to a book and see what that does
+to the reserves standard methods would set.
+
+1. Choose the period with **From** and **To**. The default is January 2017 to
+   December 2026, and a run can start or end part way through a year.
+2. Change something: a setting under **Line of business parameters**, or a row
+   under **Changes over time**.
+3. Hit **Generate**.
+4. Read the **Projected vs actual** tab, adjust, and Generate again. The tab
+   shows how the last run did beside this one.
+
+![Projected vs actual for the injury surge demo, with the last run beside it](docs/screenshots/ui-projection.png)
+
+### Changes over time
+
+**+ Add change** adds a row with four settings:
+
+- **Applies to** - the claim frequency of one section of cover, or the number of
+  policies written.
+- **Factor** - the level compared with no change. 1 is no change, 1.5 is half as
+  much again, 0.5 is half and 0 is none. The browser accepts up to 100.
+- **From** - the month the change starts. It must be inside the period. When you
+  change the run's **To**, every change on the page moves by as many months,
+  including months you typed.
+- **Over months** - how long the level takes to reach the factor. 0 means at
+  once.
+
+A change holds until the next change to the same thing, so add a second row with
+factor 1 to go back to normal. Two changes to the same thing cannot share a
+month.
+
+**Claims changes** are not priced. Premium does not allow for them, so the loss
+ratio moves.
+
+**Changes to policies written** move premium and claims together. They act on
+the date cover starts, so the number of policies in force follows over the next
+year.
+
+- Adding policies leaves the usual policies and their claims as they were.
+  Claim and transaction numbers can change.
+- The number added is rounded for each year, so a small rise on a very small
+  book adds nothing.
+- Moving the start or the length of a rise gives that year's added policies new
+  cover dates.
+
+In your own YAML file the same changes look like this, for use with `--config`:
+
+```yaml
+changes_over_time:
+  - {target: third_party_injury, factor: 2.5, from: "2025-01", over_months: 12}
+  - {target: policies, factor: 1.5, from: "2024-07", over_months: 6}
+```
+
+### Projected vs actual
+
+The tab values the run at a month end, chosen under **Valued at**. It starts at
+the last month of the run. The methods see only what was known by then.
+
+- Four methods are shown: paid and incurred chain ladder, and paid and incurred
+  Cape Cod.
+- **Reserve** is the method's ultimate less what had been paid.
+- **Actual** is what the claims that had occurred by then went on to pay, less
+  what had been paid.
+- **Difference** is reserve less actual. A negative figure means the reserve
+  falls short.
+- **Cover** picks the whole book or one section.
+- **Last run** shows the previous run's difference, and a line below names the
+  settings you changed.
+
+Below these are the figures by accident year and the triangle with its factors.
+Amounts are gross of recoveries.
+
+The methods are applied mechanically, with no judgement. There is no tail
+factor, so the oldest accident year is treated as fully developed. There is also
+no trend and no on-levelling. One run is partly luck: try another seed before trusting a
+small difference. [docs/model.md](docs/model.md#projected-vs-actual) gives the
+formulas and limits.
+
+To try it, choose the **Injury surge demo** and Generate. Then change the
+surge's factor from 2.5 to 3, Generate again and compare with **Last run**.
 
 ## Presets
 
@@ -82,21 +166,32 @@ weather, are judgement. In the default runs that judgement covers most of the
 personal book: own damage and weather are 71% of its gross paid, and 54% of the
 commercial book's.
 
-**The injury surge demo** raises third-party injury frequency from x1.0 on 1
-January 2006 to x2.5 on 31 December 2006, and holds it there. Keep those years in
-the run. Claims inflation, pricing inflation and the summer holiday are off,
+**The injury surge demo** raises third-party injury claim frequency from x1.0 to
+x2.5 over the 12 months before the run's last 12 months, and holds it there to
+the end. On the default period the rise is January to December 2025. The surge is counted back
+from the end of the period, so it follows the period you choose, which must be at
+least 24 months. Claims inflation, pricing inflation and the summer holiday are off,
 weather falls all year, and own damage, property damage and weather settle more
 slowly than in `motor-personal`, so that peril alone drives development.
 
 ## Output files
 
+A run covers the months of its period. Yearly figures are for calendar years, so
+a period starting or ending part way through a year has a part year, labelled
+like `2026 (Jan-Sep)`.
+
 | File | One row per | Holds |
 | --- | --- | --- |
-| `policies.csv` | policy | fleet, cover dates, sum insured, excess, risk factor, premium. Includes a warm-up year before the window, whose policies are in force when it opens |
-| `claims.csv` | claim | policy, occurrence, report and final close dates, initial case estimate |
+| `policies.csv` | policy | fleet, cover dates, sum insured, excess, risk factor, premium. Includes policies whose cover starts up to 12 months before the period, to cover its first months |
+| `claims.csv` | claim | policy, occurrence, report and final close dates, initial case estimate. Holds the claims that occur in the period, followed to closure |
 | `transactions.csv` | transaction | claim, date, type (`ESTIMATE`, `PAYMENT`, `SALVAGE`, `SUBROGATION`) and amount. Rows are grouped by claim, not in date order |
 | `triangles.csv` | origin month and development month | **incremental** paid, paid net of recoveries, incurred, and reported claim count |
 | `exposure.csv` | origin month | premium, exposure in policy-years, policy count |
+
+A book with annual binders, such as `data/property.yaml`, runs whole calendar
+years only and is not cut to the period. Its `policies.csv` and `claims.csv`
+also hold policies and claims after the period ends. `triangles.csv` and
+`exposure.csv` still have origin months up to the period's last month only.
 
 `ESTIMATE` rows are movements in the outstanding case estimate, so a claim's
 outstanding case is their running sum.
@@ -114,7 +209,7 @@ triangle and exposure measures in full.
 Run the same seed twice, once cut at a valuation date and once in full:
 
 ```
-./claimsgen generate --seed 42 --valuation-date 2007-12-31 --out ./known
+./claimsgen generate --seed 42 --valuation-date 2026-12-31 --out ./known
 ./claimsgen generate --seed 42 --out ./truth
 ```
 
@@ -133,13 +228,13 @@ a month end. In `known`:
 - `triangles.csv` stops at the valuation month: cells not yet observed are absent,
   not zero.
 
-In the browser, choose a year end beside Download CSVs. Books with binders, such
+In the browser, choose a month end beside Download CSVs. Books with binders, such
 as `data/property.yaml`, do not support a valuation date yet.
 
 ## Command line options
 
 ```
-./claimsgen generate --preset motor-commercial --seed 42 --years 10 --out ./output
+./claimsgen generate --preset motor-commercial --seed 42 --from 2017-01 --to 2026-12 --out ./output
 ```
 
 | Flag | Meaning | Default |
@@ -148,9 +243,9 @@ as `data/property.yaml`, do not support a valuation date yet.
 | `--config` | your own line of business YAML, instead of a preset | |
 | `--seed` | master random seed | 1 |
 | `--out` | output directory | `./output` |
-| `--start-year` | first calendar year | 1998 |
-| `--years` | number of calendar years | 10 |
-| `--initial-book-size` | policies written in the first year, or fleets on a fleet book | 20000 |
+| `--from` | first month of the run, as `YYYY-MM` | `2017-01` |
+| `--to` | last month of the run, as `YYYY-MM` | `2026-12` |
+| `--initial-book-size` | policies written in the first calendar year, or fleets on a fleet book | 20000 |
 | `--origin-basis` | what the monthly triangles and exposure are keyed on: `accident`, `underwriting`, or `binder` for a configuration with annual binders | `accident` |
 | `--valuation-date` | write only what was known at this month end, as `YYYY-MM-DD` | fully developed |
 | `--section-detail`, `--episodes` | also write the optional files above | off |
@@ -158,9 +253,10 @@ as `data/property.yaml`, do not support a valuation date yet.
 ## Browser page
 
 `./claimsgen ui` serves a page on your machine only (`--port` changes the port).
-It describes each preset, lets you edit every parameter, and shows per-year
-results, development triangles and distributions. Download CSVs saves the same
-five files the command line writes, fully developed or as at a year end.
+It describes each preset, lets you choose the period, edit every parameter and
+add changes over time, and shows per-year results, development triangles,
+distributions and projected vs actual. Download CSVs saves the same five files
+the command line writes, fully developed or as at a month end.
 
 ![The preset description shown before a run](docs/screenshots/ui-preset.png)
 
@@ -197,7 +293,8 @@ reference and the sections, in the browser's Realism check tab or with:
 The references are `private_passenger_auto` (45 companies) and `commercial_auto`
 (41). Both are liability only, so leave physical damage out. A metric outside the
 range is information, not an error, and the result says how much of the run it
-covers. [docs/model.md](docs/model.md#the-realism-check) explains the method and
+covers. Only the whole calendar years of the period are compared, and the result
+names any part year left out. [docs/model.md](docs/model.md#the-realism-check) explains the method and
 its limits.
 
 ![The optional realism check](docs/screenshots/ui-check.png)
@@ -216,11 +313,13 @@ its limits.
 go test ./...
 go vet ./...
 golangci-lint run ./...
+node --test tools/ui-tests/*.test.js
 ```
 
 CI runs these, gofmt and `govulncheck` on every pull request. To regenerate the
 screenshots, start the page on port 8093, then run `npm install` and
-`node screenshots.js` in `tools/screenshots`. Contributors should keep the living
+`node screenshots.js` in `tools/screenshots`. It drives Chrome; set
+`CLAIMSGEN_BROWSER=firefox` to use Firefox. Contributors should keep the living
 docs in `docs/` current in the same pull request as a change: see "Living docs"
 in `AGENTS.md`.
 

@@ -1,17 +1,21 @@
 package application
 
 import (
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/transaction"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
 
-// YearSummary aggregates one calendar year of the run: policies by cover
-// start year, claims and paid amounts by occurrence year. Every claim runs
-// to closure, so Paid is the ultimate and equals final incurred (gross of
-// recoveries). NilClaims counts claims closed without payment at their first
-// close.
+// YearSummary aggregates one calendar year of the run, or the months of it in
+// the run's period: policies by cover start, claims and paid amounts by
+// occurrence. Every claim runs to closure, so Paid is the ultimate and equals
+// final incurred (gross of recoveries). NilClaims counts claims closed without
+// payment at their first close.
 type YearSummary struct {
-	Year          int
+	Year int
+	// Label names the year, with its months when the period holds only part
+	// of it (see shared.Period.YearLabel).
+	Label         string
 	Policies      int
 	Claims        int
 	NilClaims     int
@@ -31,31 +35,36 @@ func (s YearSummary) LossRatio() (float64, bool) {
 	return s.Paid / s.EarnedPremium, true
 }
 
-// SummaryReport is the per-year table plus a grand total row (Total.Year is
-// zero and unused).
+// SummaryReport is the per-year table plus a grand total row (Total.Year and
+// Total.Label are unused).
 type SummaryReport struct {
 	Years []YearSummary
 	Total YearSummary
 }
 
-// Summarize aggregates the dataset per calendar year of the run window.
-func Summarize(ds Dataset, startYear, years int) SummaryReport {
-	rows := make([]YearSummary, years)
+// Summarize aggregates the dataset per calendar year the period touches,
+// counting only what falls in the period: a policy counts when its cover
+// starts in it, so one written before it adds premium but no count.
+func Summarize(ds Dataset, period shared.Period) SummaryReport {
+	startYear := period.StartYear()
+	rows := make([]YearSummary, period.Years())
 	for i := range rows {
 		rows[i].Year = startYear + i
+		rows[i].Label = period.YearLabel(startYear + i)
 	}
 	for _, p := range ds.Policies {
-		if i := p.CoverStart.Year() - startYear; i >= 0 && i < years {
-			rows[i].Policies++
+		if period.Contains(p.CoverStart) {
+			rows[p.CoverStart.Year()-startYear].Policies++
 		}
 	}
-	for i, ep := range triangle.EarnedPremiumByYear(ds.Policies, startYear, years) {
+	for i, ep := range triangle.EarnedPremiumByYear(ds.Policies, period) {
 		rows[i].EarnedPremium = ep
 	}
 	occurrenceYear := make(map[int]int, len(ds.Claims))
 	for _, c := range ds.Claims {
-		occurrenceYear[c.ID] = c.OccurrenceDate.Year()
-		if i := c.OccurrenceDate.Year() - startYear; i >= 0 && i < years {
+		if period.Contains(c.OccurrenceDate) {
+			i := c.OccurrenceDate.Year() - startYear
+			occurrenceYear[c.ID] = c.OccurrenceDate.Year()
 			rows[i].Claims++
 			if c.Nil() {
 				rows[i].NilClaims++
@@ -66,10 +75,11 @@ func Summarize(ds Dataset, startYear, years int) SummaryReport {
 		}
 	}
 	for _, tx := range ds.Transactions {
-		i := occurrenceYear[tx.ClaimID] - startYear
-		if i < 0 || i >= years {
+		year, ok := occurrenceYear[tx.ClaimID]
+		if !ok {
 			continue
 		}
+		i := year - startYear
 		switch {
 		case tx.Type == transaction.Payment:
 			rows[i].Paid += tx.Amount.Dollars()

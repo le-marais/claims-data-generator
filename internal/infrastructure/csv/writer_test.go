@@ -9,6 +9,7 @@ import (
 
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/claim"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
@@ -21,7 +22,7 @@ func dataset(t *testing.T) application.Dataset {
 		t.Fatal(err)
 	}
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(42), application.GenerateRequest{
-		LOB: l, StartYear: 1998, Years: 2, InitialBookSize: 200,
+		LOB: l, Period: shared.CalendarYears(1998, 2), InitialBookSize: 200,
 	})
 	if err != nil {
 		t.Fatal(err)
