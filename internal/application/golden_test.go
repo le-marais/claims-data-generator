@@ -153,3 +153,77 @@ func annualHash(t *testing.T, presetID string, req application.GenerateRequest) 
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// wantSurgeHash and wantBinderHash pin every CSV of the injury surge demo and
+// of the property binder book, so a change to the engine cannot move either
+// unnoticed. Regenerate them the same way as wantHash.
+const (
+	wantSurgeHash  = "755e2206a541676d4d9936af4143499655941dfc4cf3915523c3efb8a7a63846"
+	wantBinderHash = "862f38569e8ce3f7c9b9f4f57256f0313fbf4a648466251722cf22bdaaa1be34"
+)
+
+func TestGoldenSurgeAndBinderBooks(t *testing.T) {
+	surge, err := config.Preset("motor-injury-surge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	property, err := config.LoadFile("../../data/property.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		req  application.GenerateRequest
+		want string
+	}{
+		{"motor-injury-surge", application.GenerateRequest{LOB: surge, StartYear: 1998, Years: 10, InitialBookSize: 500}, wantSurgeHash},
+		{"property binders", application.GenerateRequest{LOB: property, StartYear: 1998, Years: 3, InitialBookSize: 500}, wantBinderHash},
+	} {
+		if got := csvHash(t, c.req); got != c.want {
+			t.Errorf("%s: golden CSV hash mismatch:\n got: %s\nwant: %s", c.name, got, c.want)
+		}
+	}
+}
+
+// csvHash digests a seed 1 run's CSVs with aggregates on the accident basis:
+// policies, claims, transactions, triangles and exposure, in that order. A
+// binder book writes further files, so every file it writes is digested in
+// name order.
+func csvHash(t *testing.T, req application.GenerateRequest) string {
+	t.Helper()
+	ds, err := application.GenerateDataset(t.Context(), random.NewSource(1), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := csvout.WriteDataset(dir, ds); err != nil {
+		t.Fatal(err)
+	}
+	if err := csvout.WriteAggregates(dir, ag); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"policies.csv", "claims.csv", "transactions.csv", "triangles.csv", "exposure.csv"}
+	entries, err := os.ReadDir(dir) // sorted by name
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) > len(names) {
+		names = names[:0]
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+	}
+	h := sha256.New()
+	for _, name := range names {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
