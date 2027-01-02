@@ -200,6 +200,32 @@ func TestChangeErrors(t *testing.T) {
 	}
 }
 
+// A section that draws no claims has nothing for a change to scale.
+func TestChangeOfAnInactiveSection(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		off  bool
+		want string
+	}{
+		{"draws claims", false, ""},
+		{"draws none", true, "change 1 (weather): the section draws no claims, so the change would have no effect"},
+	} {
+		l := withChanges(t, lob.Change{Target: "weather", Factor: 2, From: "2006-01"})
+		for i := range l.Claims.Sections {
+			if l.Claims.Sections[i].Name == "weather" && c.off {
+				l.Claims.Sections[i].Events = lob.EventParams{}
+			}
+		}
+		got := ""
+		if err := l.Validate(); err != nil {
+			got = err.Error()
+		}
+		if got != c.want {
+			t.Errorf("%s: Validate error = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // A section named policies would make the target ambiguous, but only a run
 // with changes needs the name.
 func TestPoliciesSectionName(t *testing.T) {

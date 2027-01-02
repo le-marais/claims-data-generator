@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -377,6 +378,38 @@ func TestToDomainMapsEveryField(t *testing.T) {
 	for path := range got {
 		if _, ok := want[path]; !ok {
 			t.Errorf("domain field %s has no config field of the same name", path)
+		}
+	}
+}
+
+// A change is read from a YAML file and from the browser's JSON alike.
+func TestChangesOverTimeDecode(t *testing.T) {
+	want := []Change{{Target: "third_party", Factor: 2.5, From: "2025-01", OverMonths: 12}}
+	for _, c := range []struct {
+		name   string
+		decode func() (LOBParams, error)
+	}{
+		{"yaml", func() (LOBParams, error) {
+			return decode(strings.NewReader(validYAML + `
+changes_over_time:
+  - {target: third_party, factor: 2.5, from: 2025-01, over_months: 12}
+`))
+		}},
+		{"json", func() (LOBParams, error) {
+			var p LOBParams
+			err := json.Unmarshal([]byte(`{"changes_over_time": [
+				{"target": "third_party", "factor": 2.5, "from": "2025-01", "months_before_end": 0, "over_months": 12}
+			]}`), &p)
+			return p, err
+		}},
+	} {
+		got, err := c.decode()
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if !reflect.DeepEqual(got.ChangesOverTime, want) {
+			t.Errorf("%s: changes = %+v, want %+v", c.name, got.ChangesOverTime, want)
 		}
 	}
 }

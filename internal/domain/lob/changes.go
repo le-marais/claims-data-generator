@@ -1,7 +1,6 @@
 package lob
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -67,18 +66,22 @@ func (l LineOfBusiness) validateChanges() error {
 	if len(l.ChangesOverTime) == 0 {
 		return nil
 	}
-	targets := map[string]bool{PoliciesTarget: true}
+	active := map[string]bool{PoliciesTarget: true} // by target: whether a change has anything to scale
 	for i, sec := range l.Claims.Sections {
 		if sec.Name == PoliciesTarget {
 			return fmt.Errorf("claims.sections[%d].name: a section may not be named %q when there are changes over time", i, PoliciesTarget)
 		}
-		targets[sec.Name] = true
+		active[sec.Name] = sec.Active()
 	}
 	whole := func(m float64) bool { return m == math.Trunc(m) && m >= 0 && m <= maxChangeMonths }
 	for i, c := range l.ChangesOverTime {
 		row := i + 1
-		if !targets[c.Target] {
+		draws, known := active[c.Target]
+		if !known {
 			return changeError(row, c, "unknown target: must be a claims section's name or %q", PoliciesTarget)
+		}
+		if !draws {
+			return changeError(row, c, "the section draws no claims, so the change would have no effect")
 		}
 		if math.IsNaN(c.Factor) || math.IsInf(c.Factor, 0) || c.Factor < 0 {
 			return changeError(row, c, "factor: must be finite and not negative, got %v", c.Factor)
@@ -138,7 +141,7 @@ func (l LineOfBusiness) Schedules(p shared.Period) (Schedules, error) {
 // schedule joins one target's changes into its daily multiplier.
 func (l LineOfBusiness) schedule(changes []datedChange) (*shared.Schedule, error) {
 	slices.SortStableFunc(changes, func(a, b datedChange) int {
-		return cmp.Compare(shared.MonthsBetween(b.start, a.start), 0)
+		return shared.MonthsBetween(b.start, a.start)
 	})
 	var points []shared.SchedulePoint
 	add := func(d shared.Date, factor float64) {
