@@ -1,7 +1,7 @@
 # Commercial motor (commercial auto) insurance preset: a book of fleets.
 # The preset is calibrated against Schedule P Part 1C, commercial auto/truck
-# liability (data/reference/schedule p/comauto_pos_98-07.csv, the 41
-# companies application.CommercialAutoCriteria selects). TestPresetsAreRealistic
+# liability (the ranges across 41 companies in
+# internal/application/reference_ranges.go). TestPresetsAreRealistic
 # (internal/application) scores the two third-party sections,
 # property damage and injury, together against it: their claims against their
 # share of premium. Part 1C has no physical damage in it, so own damage is

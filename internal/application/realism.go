@@ -2,7 +2,6 @@ package application
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -45,15 +44,17 @@ func (c RealismCheck) SectionIndices(l lob.LineOfBusiness) ([]int, error) {
 	return out, nil
 }
 
-// Pool returns the check's reference pool among pools, which are keyed by
-// reference line ID.
-func (c RealismCheck) Pool(pools map[string]ReferencePool) (ReferencePool, error) {
-	pool, ok := pools[c.Line]
-	if !ok {
-		ids := slices.Sorted(maps.Keys(pools))
-		return ReferencePool{}, fmt.Errorf("reference: unknown line %q; choose from %s", c.Line, strings.Join(ids, ", "))
+// Reference returns the reference line the check names.
+func (c RealismCheck) Reference() (ReferenceLine, error) {
+	lines := ReferenceLines()
+	ids := make([]string, len(lines))
+	for i, l := range lines {
+		if l.ID == c.Line {
+			return l, nil
+		}
+		ids[i] = l.ID
 	}
-	return pool, nil
+	return ReferenceLine{}, fmt.Errorf("reference: unknown line %q; choose from %s", c.Line, strings.Join(ids, ", "))
 }
 
 func sectionNames(l lob.LineOfBusiness) []string {
@@ -66,18 +67,18 @@ func sectionNames(l lob.LineOfBusiness) []string {
 
 // RealismResult is the outcome of a RealismCheck.
 type RealismResult struct {
-	Report   triangle.Report
-	Pool     ReferencePool
-	Sections []string
+	Report    triangle.Report
+	Reference ReferenceLine
+	Sections  []string
 	// PaidShare is the checked sections' share of the run's gross paid: how
 	// much of the run the result speaks for.
 	PaidShare float64
 }
 
-// RunRealismCheck compares a run of l with the reference pool and on the
-// sections the check names.
-func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, check RealismCheck, pools map[string]ReferencePool) (RealismResult, error) {
-	pool, err := check.Pool(pools)
+// RunRealismCheck compares a run of l with the reference and on the sections
+// the check names.
+func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, check RealismCheck) (RealismResult, error) {
+	ref, err := check.Reference()
 	if err != nil {
 		return RealismResult{}, err
 	}
@@ -85,13 +86,13 @@ func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, che
 	if err != nil {
 		return RealismResult{}, err
 	}
-	report, err := EvaluateRealism(ds, startYear, years, sections, pool.Refs)
+	report, err := EvaluateRealism(ds, startYear, years, sections, ref.Ranges)
 	if err != nil {
 		return RealismResult{}, err
 	}
 	return RealismResult{
 		Report:    report,
-		Pool:      pool,
+		Reference: ref,
 		Sections:  slices.Clone(check.Sections),
 		PaidShare: paidShare(ds, sections),
 	}, nil
@@ -125,12 +126,12 @@ func paidShare(ds Dataset, sections []int) float64 {
 // are the indices of the scored sections; empty scores the whole book. It
 // backs the optional realism check, and the test gate that keeps the shipped
 // presets calibrated.
-func EvaluateRealism(ds Dataset, startYear, years int, sections []int, refs []triangle.ReferenceSet) (triangle.Report, error) {
+func EvaluateRealism(ds Dataset, startYear, years int, sections []int, ref triangle.ReferenceRanges) (triangle.Report, error) {
 	c, err := SectionComparison(ds, startYear, years, sections)
 	if err != nil {
 		return triangle.Report{}, err
 	}
-	return triangle.CompareToReference(c, refs), nil
+	return triangle.Compare(c, ref), nil
 }
 
 // SectionComparison builds what the realism gate scores: the accident-year
@@ -203,63 +204,18 @@ const (
 	CommercialAuto       = "commercial_auto"
 )
 
-// ReferenceLine is a Schedule P line a run can be checked against: what
-// to call it and the rules that select its reference companies.
+// ReferenceLine is a Schedule P line a run can be checked against: the range
+// of each metric across its selected companies, how many there are, and the
+// least net premium each writes a year, in dollars.
 type ReferenceLine struct {
-	ID       string
-	Label    string
-	Criteria triangle.ReferenceCriteria
+	ID         string
+	Label      string
+	Companies  int
+	MinPremium float64
+	Ranges     triangle.ReferenceRanges
 }
 
-// ReferenceLines lists the lines a run can be checked against.
-func ReferenceLines() []ReferenceLine {
-	return []ReferenceLine{
-		{ID: PrivatePassengerAuto, Label: "private passenger auto liability", Criteria: PersonalMotorCriteria()},
-		{ID: CommercialAuto, Label: "commercial auto liability", Criteria: CommercialAutoCriteria()},
-	}
-}
-
-// ReferencePool is a reference line's selected companies, the bands the
-// realism gate scores against.
-type ReferencePool struct {
-	Line ReferenceLine
-	Refs []triangle.ReferenceSet
-}
-
-// PersonalMotorCriteria selects the private passenger auto reference pool
-// (MR-15). The two coefficient-of-variation limits are Meyers' for personal
-// auto (CAS Monograph 1, 2015, table 11): books with steady premium and a
-// steady reinsurance programme. The $5m-a-year floor (Schedule P is in
-// thousands) keeps companies whose factors are mostly claim sampling noise
-// from setting the band edges; the gate's generated book earns about
-// $20-45m a year on its scored sections. Reinsurers write assumed business,
-// not a personal auto book. Of the 121 complete companies, 45 are selected.
-func PersonalMotorCriteria() triangle.ReferenceCriteria {
-	return triangle.ReferenceCriteria{
-		MaxPremiumCV:     0.45,
-		MaxNetToDirectCV: 0.125,
-		MinMeanPremium:   5000,
-		Exclude: map[string]string{
-			"10019": "reinsurer (Overseas Partners Us Reins Co)",
-			"23876": "reinsurer (Mapfre Reins Corp)",
-			"33499": "reinsurer (Dorinco Rein Co)",
-			"35408": "reinsurer (Sirius Amer Ins Co)",
-			"42439": "reinsurer (Toa-Re Ins Co Of Amer)",
-		},
-	}
-}
-
-// CommercialAutoCriteria selects the commercial auto reference pool. The two
-// coefficient-of-variation limits are Meyers' for commercial auto (CAS
-// Monograph 1, 2015, table 11). Commercial auto companies are smaller than
-// personal auto ones: of the 52 with clean triangles inside the limits, a
-// $5m floor keeps 25, too few for steady P5-P95 bands, so the floor is $1m.
-// No reinsurer passes the limits. Of the 137 complete companies, 41 are
-// selected; 44130 would be a 42nd but reports negative incurred.
-func CommercialAutoCriteria() triangle.ReferenceCriteria {
-	return triangle.ReferenceCriteria{
-		MaxPremiumCV:     0.399,
-		MaxNetToDirectCV: 0.125,
-		MinMeanPremium:   1000,
-	}
-}
+// ReferenceLines lists the lines a run can be checked against. The ranges are
+// constants, derived by tools/reference-ranges: the repository holds no
+// company's data.
+func ReferenceLines() []ReferenceLine { return slices.Clone(referenceLines) }

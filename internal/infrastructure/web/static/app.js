@@ -684,11 +684,11 @@ function renderCheck(r) {
   panel.append(
     banner,
     scope,
-    bandCard("Paid age-to-age factors vs reference P5-P95 (min/max faint)", r.paid_ata || []),
-    bandCard("Incurred age-to-age factors vs reference P5-P95 (min/max faint)", r.incurred_ata || []),
-    bandCard("Paid to date as a share of paid at age 10 vs reference P5-P95 (min/max faint)",
+    bandCard("Paid age-to-age factors vs reference P5-P95", r.paid_ata || []),
+    bandCard("Incurred age-to-age factors vs reference P5-P95", r.incurred_ata || []),
+    bandCard("Paid to date as a share of paid at age 10 vs reference P5-P95",
       (r.paid_shares || []).map((c) => ({ ...c, label: `age ${c.age}` }))),
-    bandCard("Net loss ratio vs Schedule P P5-P95 (min/max faint)", [{ ...r.loss_ratio, label: "Net LR" }]),
+    bandCard("Net loss ratio vs Schedule P P5-P95", [{ ...r.loss_ratio, label: "Net LR" }]),
     bandCard("Loss-ratio drift 2nd half / 1st half vs reference, relative to its median (flat = 1)", [{ ...r.loss_ratio_drift, label: "Drift" }]),
   );
 }
@@ -706,8 +706,8 @@ function bandCard(title, checks) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${checks.length * rowH + 8}`, role: "img" });
   let lo = Infinity, hi = -Infinity;
   for (const c of checks) {
-    lo = Math.min(lo, c.min, c.value);
-    hi = Math.max(hi, c.max, c.value);
+    lo = Math.min(lo, c.lo, c.value);
+    hi = Math.max(hi, c.hi, c.value);
   }
   const span = hi - lo || 1;
   lo -= span * 0.08;
@@ -717,9 +717,6 @@ function bandCard(title, checks) {
     const cy = i * rowH + rowH / 2 + 4;
     const label = svgEl("text", { x: padLeft - 8, y: cy + 3, class: "axis-label", "text-anchor": "end" });
     label.textContent = c.label ?? `${c.age}→${c.age + 1}`;
-    const outer = svgEl("rect", {
-      x: x(c.min), y: cy - 5, width: Math.max(x(c.max) - x(c.min), 1), height: 10, rx: 5, class: "band-outer",
-    });
     const band = svgEl("rect", {
       x: x(c.lo), y: cy - 4, width: Math.max(x(c.hi) - x(c.lo), 1), height: 8, rx: 4, class: "band",
     });
@@ -727,14 +724,13 @@ function bandCard(title, checks) {
     attachTooltip(dot, [
       c.value.toFixed(4),
       `P5-P95 ${c.lo.toFixed(4)} to ${c.hi.toFixed(4)}`,
-      `min/max ${c.min.toFixed(4)} to ${c.max.toFixed(4)}`,
     ]);
     const status = svgEl("text", {
       x: W - padRight + 8, y: cy + 3,
       class: `status-label ${c.within ? "status-ok" : "status-out"}`,
     });
     status.textContent = c.within ? "✓ within" : "✗ outside";
-    svg.append(label, outer, band, dot, status);
+    svg.append(label, band, dot, status);
   });
   card.append(svg);
   return card;

@@ -442,9 +442,11 @@ flowchart TD
 
 The check is optional and belongs to the user, not to a preset: nothing is
 compared until you choose a reference and the sections to compare, in the UI's
-"Realism check" tab or with `claimsgen check`. It compares a run with the
-Schedule P reference companies of the CAS loss reserving database (accident
-years 1998-2007; see `data/reference/README.md`) on one of two lines:
+"Realism check" tab or with `claimsgen check`. It compares a run with
+the P5-P95 range across Schedule P companies in the CAS loss reserving database
+(accident years 1998-2007), on one of two lines. The ranges are constants in
+`internal/application/reference_ranges.go`; the repository does not hold the
+data (see `tools/reference-ranges/README.md`):
 
 - `private_passenger_auto`: Part 1B, private passenger auto
   liability/medical. It includes bodily injury and property damage liability,
@@ -480,9 +482,9 @@ net-to-direct premium ratio under Meyers' limits for the line, CAS Monograph
 1, 2015: 0.45 and 0.125 for personal auto, 0.399 and 0.125 for commercial
 auto), at least a size floor of net premium a year, so claim sampling noise in
 small books does not set the band edges, and no reinsurers. Of 121 private
-passenger auto companies, `application.PersonalMotorCriteria` keeps 45 at $5m a
+passenger auto companies, the rules keep 45 at $5m a
 year and up. Commercial auto companies are smaller: of 137,
-`application.CommercialAutoCriteria` keeps 41 at $1m a year and up, where a $5m
+the rules keep 41 at $1m a year and up, where a $5m
 floor would keep 25, too few for steady P5-P95 bands. No commercial auto
 reinsurer passes the limits.
 
@@ -501,8 +503,7 @@ losses: each company's Schedule P incurred less its bulk and IBNR reserves
 (Part 2 less Part 4), against the generated paid plus case. Neither side
 counts claims not yet reported, a company's bulk reserve, held early and
 released later, does not move the incurred factors, and the loss ratio and
-its drift are taken on reported incurred at age 10. A backstop filter drops any company carrying no scorable signal, and
-the full min/max range is shown for context. The paid comparison is net of
+its drift are taken on reported incurred at age 10. A backstop filter drops any company carrying no scorable signal. The paid comparison is net of
 recoveries, matching how Schedule P reports paid losses. The
 drift band is each company's drift over the pool's median: the accident years
 span the 2001-2004 hard market, which improved most companies' later years

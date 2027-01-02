@@ -1,18 +1,20 @@
-package triangle
+package main
 
 import (
 	"fmt"
 	"math"
 	"slices"
+
+	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
 
-// ReferenceCriteria picks the reference companies that make a fair benchmark:
+// criteria picks the reference companies that make a fair benchmark:
 // books with clean triangles that did not change their business or their
 // reinsurance over the accident years, large enough that their factors are
 // not mostly claim sampling noise. The two coefficients of variation are the tests Meyers used
 // to select Schedule P triangles (CAS Monograph 1, 2015, appendix A). A zero
 // bound switches its rule off.
-type ReferenceCriteria struct {
+type criteria struct {
 	// MaxPremiumCV bounds the coefficient of variation of net earned premium
 	// across the accident years. A book that grew or shrank sharply changed
 	// its business.
@@ -40,7 +42,7 @@ type ReferenceCriteria struct {
 // development, and an empty row is a book too small to have claims. Every
 // accident year's net and direct premium must also be positive, because the
 // ratios and the loss ratio need them.
-func (c ReferenceCriteria) Reason(r ReferenceSet) string {
+func (c criteria) Reason(r company) string {
 	if why, ok := c.Exclude[r.Name]; ok {
 		return why
 	}
@@ -70,16 +72,16 @@ func (c ReferenceCriteria) Reason(r ReferenceSet) string {
 }
 
 // dataQualityReason says why r's triangles are unusable, or returns "".
-func dataQualityReason(r ReferenceSet) string {
+func dataQualityReason(r company) string {
 	measures := []struct {
 		name                string
-		observed, developed Triangle
+		observed, developed triangle.Triangle
 	}{
 		{"paid", r.Paid, r.DevelopedPaid},
 		{"incurred", r.Incurred, r.DevelopedIncurred},
 	}
 	for _, m := range measures {
-		for _, t := range []Triangle{m.observed, m.developed} {
+		for _, t := range []triangle.Triangle{m.observed, m.developed} {
 			for i, row := range t.Cells {
 				for lag, v := range row {
 					if v < 0 {
@@ -99,9 +101,9 @@ func dataQualityReason(r ReferenceSet) string {
 	return ""
 }
 
-// SelectReferences returns the companies c selects, in their input order.
-func SelectReferences(refs []ReferenceSet, c ReferenceCriteria) []ReferenceSet {
-	out := make([]ReferenceSet, 0, len(refs))
+// selectCompanies returns the companies c selects, in their input order.
+func selectCompanies(refs []company, c criteria) []company {
+	out := make([]company, 0, len(refs))
 	for _, r := range refs {
 		if c.Reason(r) == "" {
 			out = append(out, r)

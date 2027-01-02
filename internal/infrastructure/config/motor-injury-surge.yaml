@@ -8,8 +8,8 @@
 # passenger auto liability, so the injury and property lags are the slowest
 # that stay inside its bands (injury is still the slowest peril).
 # The preset is calibrated against Schedule P Part 1B, private passenger auto
-# liability (data/reference/schedule p/ppauto_pos98-07.csv, the 45
-# companies application.PersonalMotorCriteria selects). Part 1B covers
+# liability (the ranges across 45 companies in
+# internal/application/reference_ranges.go). Part 1B covers
 # bodily injury and property damage liability, plus personal injury
 # protection, medical payments and uninsured motorist, which this product
 # does not carry. TestPresetsAreRealistic (internal/application) scores

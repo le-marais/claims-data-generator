@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	refdata "github.com/le-marais/claimsgen/data/reference"
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/claim"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
@@ -19,14 +19,34 @@ import (
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
-	"github.com/le-marais/claimsgen/internal/infrastructure/schedulep"
 )
 
-// personalMotorRefs is the motor preset's reference pool: the embedded
-// private passenger auto companies that PersonalMotorCriteria selects.
-func personalMotorRefs(t *testing.T) []triangle.ReferenceSet {
+// referenceFor returns a reference line's ranges.
+func referenceFor(t *testing.T, line string) triangle.ReferenceRanges {
 	t.Helper()
-	return referencePools(t)[application.PrivatePassengerAuto].Refs
+	ref, err := application.RealismCheck{Line: line}.Reference()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ref.Ranges
+}
+
+// Each reference covers ten ages, and every range is one a run can fall in.
+func TestReferenceLinesAreComplete(t *testing.T) {
+	for _, l := range application.ReferenceLines() {
+		if l.Label == "" || l.Companies < 20 || l.MinPremium <= 0 {
+			t.Errorf("%s: %q, %d companies of $%.0f and up", l.ID, l.Label, l.Companies, l.MinPremium)
+		}
+		r := l.Ranges
+		if len(r.PaidATA) != 9 || len(r.IncurredATA) != 9 || len(r.PaidShares) != 9 {
+			t.Fatalf("%s: %d paid, %d incurred and %d share ranges, want 9 each", l.ID, len(r.PaidATA), len(r.IncurredATA), len(r.PaidShares))
+		}
+		for _, b := range slices.Concat(r.PaidATA, r.IncurredATA, r.PaidShares, []triangle.Band{r.LossRatio, r.LossRatioDrift}) {
+			if b.Lo <= 0 || b.Hi <= b.Lo {
+				t.Errorf("%s: range [%v, %v]", l.ID, b.Lo, b.Hi)
+			}
+		}
+	}
 }
 
 // liability are the sections the shipped presets are calibrated on: the
@@ -82,7 +102,6 @@ func TestRealismCheckResolvesSections(t *testing.T) {
 // A check reports how much of the run's gross paid it speaks for.
 func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
 	req := request(t)
-	pools := referencePools(t)
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(8), req)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +109,7 @@ func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
 	share := func(sections ...string) float64 {
 		t.Helper()
 		check := application.RealismCheck{Line: application.PrivatePassengerAuto, Sections: sections}
-		res, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, check, pools)
+		res, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, check)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,19 +119,9 @@ func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
 	if checked <= 0 || checked >= 1 || math.Abs(checked+rest-1) > 1e-9 {
 		t.Errorf("paid shares = %v and %v, want two proper shares adding up to 1", checked, rest)
 	}
-	if _, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, application.RealismCheck{Line: "hull", Sections: liability}, pools); err == nil || !strings.Contains(err.Error(), application.CommercialAuto) {
+	if _, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, application.RealismCheck{Line: "hull", Sections: liability}); err == nil || !strings.Contains(err.Error(), application.CommercialAuto) {
 		t.Errorf("unknown reference: err = %v, want one listing the references", err)
 	}
-}
-
-// referencePools loads every reference line's selected companies.
-func referencePools(t *testing.T) map[string]application.ReferencePool {
-	t.Helper()
-	pools, err := schedulep.LoadPools(refdata.Files, refdata.LineFiles, application.ReferenceLines())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pools
 }
 
 // presetRequest is a 1998-2007 run of a registered preset.
@@ -153,7 +162,6 @@ var gateBookSize = map[string]int{
 // reference companies of its check's line. It runs on several seeds
 // so a calibration that only happens to pass on one is caught here.
 func TestPresetsAreRealistic(t *testing.T) {
-	pools := referencePools(t)
 	for _, p := range config.Presets() {
 		t.Run(p.ID, func(t *testing.T) {
 			t.Parallel()
@@ -165,7 +173,7 @@ func TestPresetsAreRealistic(t *testing.T) {
 			// The surge is the demo's deliberate unpriced scenario; the gate checks the model's realism.
 			clearFrequencyChanges(&req)
 			sections := scoredSections(t, p.ID, req.LOB)
-			refs := pools[presetChecks[p.ID].Line].Refs
+			refs := referenceFor(t, presetChecks[p.ID].Line)
 			for _, seed := range []uint64{1, 42, 7} {
 				t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 					ds, err := application.GenerateDataset(t.Context(), random.NewSource(seed), req)
@@ -186,7 +194,7 @@ func TestPresetsAreRealistic(t *testing.T) {
 }
 
 func TestEvaluateRealismProducesChecksAtEveryAge(t *testing.T) {
-	refs := personalMotorRefs(t)
+	refs := referenceFor(t, application.PrivatePassengerAuto)
 	req := request(t)
 	req.Years = 10
 	req.InitialBookSize = 2000
@@ -215,7 +223,7 @@ func TestEvaluateRealismProducesChecksAtEveryAge(t *testing.T) {
 // The reference is a liability line, so the gate must score the scored
 // third-party sections alone: own-damage settlement speed cannot move them.
 func TestRealismScoresOnlyTheScoredSections(t *testing.T) {
-	refs := personalMotorRefs(t)
+	refs := referenceFor(t, application.PrivatePassengerAuto)
 	report := func(ownDamageMeanDays float64) triangle.Report {
 		req := request(t)
 		req.Years = 10
@@ -394,84 +402,6 @@ func TestRealismScoresTheUnionOfScoredSections(t *testing.T) {
 	for i, ep := range book.EarnedPremium {
 		if math.Abs(all.EarnedPremium[i]-ep) > 1e-6*ep {
 			t.Fatalf("year %d: sections' earned premium %v, whole book %v", i, all.EarnedPremium[i], ep)
-		}
-	}
-}
-
-// MR-15: the gate's pool is the complete companies with steady premium and
-// reinsurance that write at least $5m a year, less reinsurers.
-func TestPersonalMotorPool(t *testing.T) {
-	all, err := schedulep.LoadFS(refdata.Files, refdata.LineFiles[application.PrivatePassengerAuto])
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := application.PersonalMotorCriteria()
-	var got []string
-	for _, r := range triangle.SelectReferences(all, c) {
-		got = append(got, r.Name)
-	}
-	want := []string{
-		"353", "460", "620", "1066", "1090", "1538", "1716", "1767", "2003", "2143",
-		"2208", "3240", "4839", "5185", "6947", "7080", "8427", "8672", "10007", "10022",
-		"13420", "13501", "13889", "14044", "14176", "14257", "14311", "14443", "15024", "15199",
-		"15997", "18163", "19119", "23574", "25755", "27022", "27065", "29440", "31062", "31550",
-		"34509", "34592", "35173", "37028", "41041",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("pool = %v\nwant %v", got, want)
-	}
-	reasons := map[string]string{}
-	for _, r := range all {
-		reasons[r.Name] = c.Reason(r)
-	}
-	for name, want := range map[string]string{
-		"29297": "net premium varies too much (CV 0.975)",         // fronts: keeps 5% of its direct premium
-		"13641": "net-to-direct ratio varies too much (CV 0.392)", // kept $4k of $14.0m direct in 2007
-		"10308": "net premium varies too much (CV 0.519)",         // about $70k a year, shrinking
-		"20430": "too small (mean net premium 2986)",              // cedes a steady 75%, which net premium makes fair
-		"33499": "reinsurer (Dorinco Rein Co)",
-	} {
-		if reasons[name] != want {
-			t.Errorf("company %s: Reason = %q, want %q", name, reasons[name], want)
-		}
-	}
-}
-
-// The commercial auto pool is the complete companies with clean triangles
-// inside Meyers' limits for the line that write at least $1m a year. No
-// reinsurer passes the limits, so none is excluded by name.
-func TestCommercialAutoPool(t *testing.T) {
-	all, err := schedulep.LoadFS(refdata.Files, refdata.LineFiles[application.CommercialAuto])
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := application.CommercialAutoCriteria()
-	var got []string
-	for _, r := range triangle.SelectReferences(all, c) {
-		got = append(got, r.Name)
-	}
-	want := []string{
-		"353", "620", "833", "965", "1066", "1090", "1538", "1767", "2135", "2143",
-		"2712", "3240", "4839", "5185", "6408", "6947", "7080", "8079", "10022", "11126",
-		"12866", "13439", "13501", "13528", "13889", "14044", "14176", "14257", "14370", "18163",
-		"18767", "19020", "20690", "21172", "21270", "23574", "23663", "31550", "40568", "41300",
-		"44415",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("pool = %v\nwant %v", got, want)
-	}
-	reasons := map[string]string{}
-	for _, r := range all {
-		reasons[r.Name] = c.Reason(r)
-	}
-	for name, want := range map[string]string{
-		"1716":  "too small (mean net premium 913)",
-		"27065": "too small (mean net premium 999)",
-		// Inside the limits, but its 2004 bulk reserve exceeds its incurred.
-		"44130": "negative cumulative incurred in accident year 2004 at lag 1",
-	} {
-		if reasons[name] != want {
-			t.Errorf("company %s: Reason = %q, want %q", name, reasons[name], want)
 		}
 	}
 }

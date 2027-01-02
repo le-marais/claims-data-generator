@@ -81,7 +81,7 @@ type binJSON struct {
 
 // realismJSON is the outcome of an optional realism check.
 type realismJSON struct {
-	// Reference describes the pool the run was compared with.
+	// Reference describes what the run was compared with.
 	Reference referenceJSON `json:"reference"`
 	// Sections names the sections compared, together.
 	Sections []string `json:"sections"`
@@ -94,7 +94,7 @@ type realismJSON struct {
 	LossRatioDrift checkJSON      `json:"loss_ratio_drift"`
 }
 
-// referenceJSON describes a reference pool: its Schedule P line, how many
+// referenceJSON describes a reference: its Schedule P line, how many
 // companies it holds, and the least a company writes a year to be in it, in
 // dollars.
 type referenceJSON struct {
@@ -109,8 +109,6 @@ type ageCheckJSON struct {
 	Value  float64 `json:"value"`
 	Lo     float64 `json:"lo"`
 	Hi     float64 `json:"hi"`
-	Min    float64 `json:"min"`
-	Max    float64 `json:"max"`
 	Within bool    `json:"within"`
 }
 
@@ -118,8 +116,6 @@ type checkJSON struct {
 	Value  float64 `json:"value"`
 	Lo     float64 `json:"lo"`
 	Hi     float64 `json:"hi"`
-	Min    float64 `json:"min"`
-	Max    float64 `json:"max"`
 	Within bool    `json:"within"`
 }
 
@@ -210,22 +206,15 @@ func finite(f float64) float64 {
 	return f
 }
 
-// referenceView describes a pool; Schedule P figures are in thousands of
-// dollars.
-func referenceView(pool application.ReferencePool) referenceJSON {
-	return referenceJSON{
-		ID:         pool.Line.ID,
-		Label:      pool.Line.Label,
-		Companies:  len(pool.Refs),
-		MinPremium: pool.Line.Criteria.MinMeanPremium * 1000,
-	}
+func referenceView(l application.ReferenceLine) referenceJSON {
+	return referenceJSON{ID: l.ID, Label: l.Label, Companies: l.Companies, MinPremium: l.MinPremium}
 }
 
 // checkView is a realism check's outcome.
 func checkView(res application.RealismResult) realismJSON {
 	r := res.Report
 	return realismJSON{
-		Reference:   referenceView(res.Pool),
+		Reference:   referenceView(res.Reference),
 		Sections:    res.Sections,
 		PaidShare:   res.PaidShare,
 		PaidATA:     ageChecksView(r.PaidATA),
@@ -235,16 +224,12 @@ func checkView(res application.RealismResult) realismJSON {
 			Value:  finite(r.LossRatio.Value),
 			Lo:     finite(r.LossRatio.Band.Lo),
 			Hi:     finite(r.LossRatio.Band.Hi),
-			Min:    finite(r.LossRatio.Band.Min),
-			Max:    finite(r.LossRatio.Band.Max),
 			Within: r.LossRatio.Within,
 		},
 		LossRatioDrift: checkJSON{
 			Value:  finite(r.LossRatioDrift.Value),
 			Lo:     finite(r.LossRatioDrift.Band.Lo),
 			Hi:     finite(r.LossRatioDrift.Band.Hi),
-			Min:    finite(r.LossRatioDrift.Band.Min),
-			Max:    finite(r.LossRatioDrift.Band.Max),
 			Within: r.LossRatioDrift.Within,
 		},
 	}
@@ -255,7 +240,7 @@ func ageChecksView(checks []triangle.AgeCheck) []ageCheckJSON {
 	for i, c := range checks {
 		out[i] = ageCheckJSON{
 			Age: c.Age, Value: finite(c.Value),
-			Lo: finite(c.Band.Lo), Hi: finite(c.Band.Hi), Min: finite(c.Band.Min), Max: finite(c.Band.Max),
+			Lo: finite(c.Band.Lo), Hi: finite(c.Band.Hi),
 			Within: c.Within,
 		}
 	}

@@ -43,10 +43,11 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 
 - A custom line of business needs only a YAML file: `generate --config my-lob.yaml`.
 - To embed one, add it to `go:embed`, `presetInfos` (with its summary, market and calibration basis) and `presetYAML` in `internal/infrastructure/config/config.go`, then to `presetChecks` and the book-size tables of the tests that fail.
-- A new Schedule P line also needs `application.ReferenceLines` and `data/reference/refdata.go`.
+- A new Schedule P line also needs an entry in `lines` in `tools/reference-ranges`, which regenerates `internal/application/reference_ranges.go`.
 
 # Gotchas
 
+- Never commit CAS Schedule P data or any company's figures, test fixtures included. Only the derived ranges belong here.
 - The same seed and config must give byte-identical output. Keep wall-clock time, unseeded randomness and map order out of generation, and give each stage its own labelled random stream.
 - Never update a golden hash until you can explain why the output moved. The annual hashes catch shifts that the realism bands are too wide to notice.
 - Every shipped preset's two third-party sections must stay within their P5-P95 bands (`TestPresetsAreRealistic`). `motor-injury-surge` is tested with its surge off.

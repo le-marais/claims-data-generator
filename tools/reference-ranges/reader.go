@@ -1,18 +1,10 @@
-// Package schedulep reads the CAS loss reserving database's Schedule P
-// files: one CSV per line of business, with one row per company, accident
-// year and development lag. Losses are net of reinsurance; premium is direct
-// and net. Incurred is read as reported incurred, the file's incurred less
-// its bulk and IBNR reserves, as Meyers (CAS Monograph 1, 2015) defines it.
-// The reference sets built from them back the realism gate.
-package schedulep
+package main
 
 import (
-	"bytes"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"os"
 	"slices"
@@ -31,36 +23,24 @@ type cell struct {
 	incurred, paid, direct, net float64
 }
 
-type company struct {
+type rows struct {
 	code  int
 	name  string
 	cells map[[2]int]cell // keyed by accident year and development lag
 }
 
-// LoadFS reads one CAS Schedule P file from fsys. See parse.
-func LoadFS(fsys fs.FS, name string) ([]triangle.ReferenceSet, error) {
-	b, err := fs.ReadFile(fsys, name)
+// loadFile reads one CAS Schedule P file. See parse.
+func loadFile(path string) ([]company, error) {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("reading reference file: %w", err)
+		return nil, err
 	}
-	return parseNamed(name, b)
-}
-
-// LoadFile reads one CAS Schedule P file from disk. See parse.
-func LoadFile(path string) ([]triangle.ReferenceSet, error) {
-	b, err := os.ReadFile(path)
+	defer func() { _ = f.Close() }() // only read from
+	companies, err := parse(f)
 	if err != nil {
-		return nil, fmt.Errorf("reading reference file: %w", err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return parseNamed(path, b)
-}
-
-func parseNamed(name string, b []byte) ([]triangle.ReferenceSet, error) {
-	refs, err := parse(bytes.NewReader(b))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	return refs, nil
+	return companies, nil
 }
 
 // parse reads the rows into one reference set per company that has every
@@ -68,7 +48,7 @@ func parseNamed(name string, b []byte) ([]triangle.ReferenceSet, error) {
 // the last accident year's valuation and its later development are known.
 // Companies missing any cell are left out. The sets are sorted by company
 // code.
-func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
+func parse(r io.Reader) ([]company, error) {
 	cr := csv.NewReader(r)
 	header, err := cr.Read()
 	if errors.Is(err, io.EOF) {
@@ -86,7 +66,7 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 			return nil, fmt.Errorf("missing column %s", name)
 		}
 	}
-	companies := map[int]*company{}
+	companies := map[int]*rows{}
 	firstYear, lastYear := math.MaxInt, math.MinInt
 	for line := 2; ; line++ {
 		rec, err := cr.Read()
@@ -107,7 +87,7 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 		code, year, lag := int(v["GRCODE"]), int(v["AccidentYear"]), int(v["DevelopmentLag"])
 		co := companies[code]
 		if co == nil {
-			co = &company{code: code, name: strings.TrimSpace(rec[col["GRNAME"]]), cells: map[[2]int]cell{}}
+			co = &rows{code: code, name: strings.TrimSpace(rec[col["GRNAME"]]), cells: map[[2]int]cell{}}
 			companies[code] = co
 		}
 		key := [2]int{year, lag}
@@ -126,7 +106,7 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 	}
 	slices.Sort(codes)
 	years := lastYear - firstYear + 1
-	var refs []triangle.ReferenceSet
+	var refs []company
 	for _, code := range codes {
 		if ref, ok := companies[code].referenceSet(firstYear, years); ok {
 			refs = append(refs, ref)
@@ -142,8 +122,8 @@ func parse(r io.Reader) ([]triangle.ReferenceSet, error) {
 // valued at the end of the last accident year, both developed to the last
 // lag, and its premium by accident year. ok is false when any cell is
 // missing.
-func (c *company) referenceSet(firstYear, years int) (triangle.ReferenceSet, bool) {
-	ref := triangle.ReferenceSet{
+func (c *rows) referenceSet(firstYear, years int) (company, bool) {
+	ref := company{
 		Name:              strconv.Itoa(c.code),
 		Company:           c.name,
 		Paid:              triangle.Triangle{StartYear: firstYear, Cells: make([][]float64, years)},
@@ -157,7 +137,7 @@ func (c *company) referenceSet(firstYear, years int) (triangle.ReferenceSet, boo
 		for lag := 1; lag <= years; lag++ {
 			v, ok := c.cells[[2]int{firstYear + i, lag}]
 			if !ok {
-				return triangle.ReferenceSet{}, false
+				return company{}, false
 			}
 			if lag == 1 {
 				ref.EarnedPremium[i], ref.DirectPremium[i] = v.net, v.direct

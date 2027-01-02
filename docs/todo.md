@@ -19,18 +19,16 @@ worth addressing soon, **low** fix when touching the area.
 - Action: if very small initial estimates ever become common, revisit the
   runoff's sub-cent behavior more broadly.
 
-## 2. D-4 (medium) - no confirmed permission to redistribute the CAS data
+## 2. D-4 (medium) - the CAS data is still in the git history
 
-- Where: `data/reference/schedule p/`, and the two auto files embedded in the
-  binary by `data/reference/refdata.go`.
-- The CAS page the files come from states no licence. It asks for
-  acknowledgement only. The CAS website's general terms
-  (https://www.casact.org/terms-use) allow viewing, printing and temporary
-  storage for personal, noncommercial research, and require written permission
-  for other use. They do not mention these data sets, so whether they apply is
-  unclear. The repository is public and redistributes all six files.
-- Action: ask the CAS. If permission is not given, have the user download the
-  files and ship only the derived bands.
+- Where: every commit from the first up to the one that removed
+  `data/reference/schedule p/`.
+- The current tree holds only derived ranges, but the files can still be fetched
+  from the public repository's history. The CAS page states no licence for the
+  data, and the CAS website's general terms (https://www.casact.org/terms-use)
+  ask for written permission beyond personal, noncommercial research. They do not
+  mention these data sets, so whether they apply is unclear.
+- Action: get the CAS's permission, or publish from a history without the files.
 
 ## Exposure milestone (conditional)
 

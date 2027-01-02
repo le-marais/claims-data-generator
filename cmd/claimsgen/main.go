@@ -13,7 +13,6 @@ import (
 	"os"
 	"strings"
 
-	refdata "github.com/le-marais/claimsgen/data/reference"
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
@@ -21,7 +20,6 @@ import (
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
-	"github.com/le-marais/claimsgen/internal/infrastructure/schedulep"
 	"github.com/le-marais/claimsgen/internal/infrastructure/web"
 )
 
@@ -259,11 +257,6 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	pools, err := schedulep.LoadPools(refdata.Files, refdata.LineFiles, application.ReferenceLines())
-	if err != nil {
-		fmt.Fprintf(stderr, "claimsgen: reference data: %v\n", err)
-		return 1
-	}
 	check := application.RealismCheck{Line: *reference}
 	for name := range strings.SplitSeq(*sections, ",") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -275,7 +268,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	// Check the choices before spending time on the run.
-	if _, err := check.Pool(pools); err != nil {
+	if _, err := check.Reference(); err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 2
 	}
@@ -287,13 +280,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	res, err := application.RunRealismCheck(ds, l, rf.startYear, rf.years, check, pools)
+	res, err := application.RunRealismCheck(ds, l, rf.startYear, rf.years, check)
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
 	}
 	outside, total := res.Report.Outside()
-	fmt.Fprintf(stdout, "%s (seed %d) against Schedule P %s, %d companies\n", l.Name, rf.seed, res.Pool.Line.Label, len(res.Pool.Refs))
+	fmt.Fprintf(stdout, "%s (seed %d) against Schedule P %s, %d companies\n", l.Name, rf.seed, res.Reference.Label, res.Reference.Companies)
 	fmt.Fprintf(stdout, "sections compared: %s, %.0f%% of the run's gross paid\n", strings.Join(res.Sections, ", "), 100*res.PaidShare)
 	fmt.Fprintf(stdout, "%d of %d metrics inside the companies' P5-P95 range\n\n", total-outside, total)
 	fmt.Fprint(stdout, res.Report)
@@ -307,18 +300,13 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	pools, err := schedulep.LoadPools(refdata.Files, refdata.LineFiles, application.ReferenceLines())
-	if err != nil {
-		fmt.Fprintf(stderr, "claimsgen: reference data: %v\n", err)
-		return 1
-	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: cannot listen on port %d (%v); try --port\n", *port, err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "claimsgen ui: http://%s\n", ln.Addr())
-	if err := http.Serve(ln, web.NewServer(pools)); err != nil {
+	if err := http.Serve(ln, web.NewServer()); err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
 	}

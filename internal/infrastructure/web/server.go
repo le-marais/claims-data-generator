@@ -47,19 +47,17 @@ const (
 // set says "you cancelled this yourself".
 const statusClientClosedRequest = 499
 
-// Server handles the UI's HTTP API. Apart from the loaded reference pools it
-// is stateless: the latest run lives in the browser, and a download
+// Server handles the UI's HTTP API. It is stateless:
+// the latest run lives in the browser, and a download
 // regenerates the run from its seed and parameters, which reproduce it byte
 // for byte. The server writes no files.
 type Server struct {
-	pools map[string]application.ReferencePool
-	mux   *http.ServeMux
+	mux *http.ServeMux
 }
 
-// NewServer serves the UI. pools are the references a run can be checked
-// against, keyed by reference line ID.
-func NewServer(pools map[string]application.ReferencePool) *Server {
-	s := &Server{pools: pools, mux: http.NewServeMux()}
+// NewServer serves the UI.
+func NewServer() *Server {
+	s := &Server{mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/lobs", s.handleLOBs)
 	s.mux.HandleFunc("GET /api/lobs/{id}/preset", s.handlePreset)
 	s.mux.HandleFunc("GET /api/limits", s.handleLimits)
@@ -145,11 +143,10 @@ func (s *Server) handleFields(w http.ResponseWriter, r *http.Request) {
 
 // handleReferences serves the reference lines a run can be checked against.
 func (s *Server) handleReferences(w http.ResponseWriter, r *http.Request) {
-	out := []referenceJSON{}
-	for _, line := range application.ReferenceLines() {
-		if pool, ok := s.pools[line.ID]; ok {
-			out = append(out, referenceView(pool))
-		}
+	lines := application.ReferenceLines()
+	out := make([]referenceJSON, len(lines))
+	for i, line := range lines {
+		out[i] = referenceView(line)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -263,7 +260,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	check := application.RealismCheck{Line: req.Reference, Sections: req.Sections}
-	if _, err := check.Pool(s.pools); err != nil {
+	if _, err := check.Reference(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -276,7 +273,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	result, err := application.RunRealismCheck(res.ds, res.line, res.req.StartYear, res.req.Years, check, s.pools)
+	result, err := application.RunRealismCheck(res.ds, res.line, res.req.StartYear, res.req.Years, check)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

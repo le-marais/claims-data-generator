@@ -4,3 +4,5 @@
 tools/screenshots/node_modules/
 .claude/
 .superpowers/
+# The CAS Schedule P files are not ours to redistribute.
+*_pos*98-07.csv

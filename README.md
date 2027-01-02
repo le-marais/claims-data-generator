@@ -226,10 +226,12 @@ in `AGENTS.md`.
 
 ## Licence and data source
 
-The code is under the [MIT licence](LICENSE). That licence does not cover the
-Schedule P files in `data/reference/schedule p/`, which come from the Casualty
-Actuarial Society's web page
+claimsgen is under the [MIT licence](LICENSE).
+
+The optional realism check compares a run with ranges derived from the Casualty
+Actuarial Society's page
 [Loss reserving data pulled from NAIC Schedule P](https://www.casact.org/publications-research/research/research-resources/loss-reserving-data-pulled-naic-schedule-p),
-compiled for the CAS by S&P. The CAS asks researchers who use the data to
-acknowledge that page in their publications. See
-[data/reference/README.md](data/reference/README.md).
+compiled for the CAS by S&P. Only the ranges are included here: the data itself
+is not, and no company's figures are. See
+[tools/reference-ranges](tools/reference-ranges/README.md) for how they were
+worked out.

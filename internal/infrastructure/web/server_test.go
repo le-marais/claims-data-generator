@@ -14,23 +14,17 @@ import (
 	"strings"
 	"testing"
 
-	refdata "github.com/le-marais/claimsgen/data/reference"
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
-	"github.com/le-marais/claimsgen/internal/infrastructure/schedulep"
 	"github.com/le-marais/claimsgen/internal/infrastructure/web"
 )
 
 func newTestServer(t *testing.T) *web.Server {
 	t.Helper()
-	pools, err := schedulep.LoadPools(refdata.Files, refdata.LineFiles, application.ReferenceLines())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return web.NewServer(pools)
+	return web.NewServer()
 }
 
 func do(t *testing.T, srv http.Handler, method, target string, body any) *httptest.ResponseRecorder {

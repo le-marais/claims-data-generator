@@ -3,145 +3,39 @@ package triangle
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 )
-
-// ReferenceSet is one reference company's observed triangles and premium.
-//
-// Paid and incurred are net of reinsurance, as Schedule P reports them, and
-// EarnedPremium is net premium to match, so the loss ratio is net over net.
-type ReferenceSet struct {
-	// Name is the company's NAIC group or company code, for example "10007".
-	Name string
-	// Company is the company's name as Schedule P reports it.
-	Company string
-	Paid    Triangle
-	// Incurred is reported incurred: paid plus case on reported claims,
-	// Schedule P incurred less its bulk and IBNR reserves (Part 2 less
-	// Part 4), as Meyers (CAS Monograph 1, 2015) defines incurred losses.
-	// Its generated counterpart, paid plus case, holds no reserve for
-	// claims not yet reported, so neither side does (MR-16). Its developed
-	// form is the loss ratio's numerator.
-	Incurred Triangle
-	// EarnedPremium is net earned premium by accident year, the loss
-	// ratio's denominator.
-	EarnedPremium []float64
-	// DirectPremium is direct and assumed earned premium by accident year.
-	// Its ratio to EarnedPremium tracks the company's reinsurance.
-	DirectPremium []float64
-	// DevelopedIncurred is Incurred completed with the company's later
-	// reported development, so every origin year is valued at the same, full
-	// age. The loss ratio is scored on it. The zero value means the later
-	// development is not available, and Incurred is used instead.
-	DevelopedIncurred Triangle
-	// DevelopedPaid is Paid completed the same way. The paid shares are
-	// scored on it; a company without it is left out of their bands.
-	DevelopedPaid Triangle
-}
-
-// developedIncurred is the incurred triangle the loss ratio is scored on.
-func (r ReferenceSet) developedIncurred() Triangle {
-	if len(r.DevelopedIncurred.Cells) > 0 {
-		return r.DevelopedIncurred
-	}
-	return r.Incurred
-}
 
 // Comparison is a generated dataset's aggregates, ready to score.
 type Comparison struct {
 	Paid Triangle
 	// Incurred is reported incurred, paid plus case, the counterpart of the
-	// reference's Incurred. Its value at the last age is the loss ratio's
-	// numerator, as the reference's developed incurred is.
+	// reference's Schedule P incurred less its bulk and IBNR reserves (MR-16).
+	// Its value at the last age is the loss ratio's numerator.
 	Incurred      Triangle
 	EarnedPremium []float64
 }
 
-// Band is the range of an age-to-age factor or loss ratio observed across
-// reference companies. Lo and Hi are the scored percentile bounds (P5-P95);
-// Min and Max are the full observed extremes, kept for display context.
+// Band is the P5-P95 range of one metric observed across reference companies.
 type Band struct {
-	Lo, Hi   float64
-	Min, Max float64
+	Lo, Hi float64
 }
 
 func (b Band) contains(v float64) bool {
 	return v >= b.Lo && v <= b.Hi
 }
 
-// bandLoPercentile and bandHiPercentile define the scored band. Widening them
-// (towards 0 and 100) loosens the realism gate.
-const (
-	bandLoPercentile = 5.0
-	bandHiPercentile = 95.0
-)
-
-// Percentile returns the linearly-interpolated p-th percentile (p in [0,100])
-// of xs, where p=0 is the minimum and p=100 the maximum. It does not modify
-// xs. Returns NaN for empty xs.
-func Percentile(xs []float64, p float64) float64 {
-	if len(xs) == 0 {
-		return math.NaN()
-	}
-	sorted := append([]float64(nil), xs...)
-	sort.Float64s(sorted)
-	if len(sorted) == 1 {
-		return sorted[0]
-	}
-	rank := p / 100 * float64(len(sorted)-1)
-	lo := int(math.Floor(rank))
-	hi := int(math.Ceil(rank))
-	return sorted[lo] + (rank-float64(lo))*(sorted[hi]-sorted[lo])
-}
-
-// bandFromValues builds a Band from the values observed for one metric: the
-// scored P5-P95 range plus the full min/max. Values with fewer than one entry
-// yield a NaN scored band that contains nothing.
-func bandFromValues(xs []float64) Band {
-	min, max := math.Inf(1), math.Inf(-1)
-	for _, v := range xs {
-		if v < min {
-			min = v
-		}
-		if v > max {
-			max = v
-		}
-	}
-	return Band{
-		Lo:  Percentile(xs, bandLoPercentile),
-		Hi:  Percentile(xs, bandHiPercentile),
-		Min: min,
-		Max: max,
-	}
-}
-
-// ATABands returns, per development age, the band of volume-weighted
-// age-to-age factors observed across the given triangles.
-func ATABands(triangles []Triangle) []Band {
-	return bandsByAge(triangles, Triangle.ATAFactors)
-}
-
-// bandsByAge returns, per development age, the band of one per-age metric
-// observed across the given triangles, skipping NaN values.
-func bandsByAge(triangles []Triangle, metric func(Triangle) []float64) []Band {
-	var perAge [][]float64
-	for _, t := range triangles {
-		for age, f := range metric(t) {
-			if math.IsNaN(f) {
-				continue
-			}
-			for age >= len(perAge) {
-				perAge = append(perAge, nil)
-			}
-			perAge[age] = append(perAge[age], f)
-		}
-	}
-	bands := make([]Band, len(perAge))
-	for age, xs := range perAge {
-		bands[age] = bandFromValues(xs)
-	}
-	return bands
+// ReferenceRanges is what a run is compared with: the range of each metric
+// across a pool of reference companies. It holds no company's own figures.
+// tools/reference-ranges derives it.
+type ReferenceRanges struct {
+	// PaidATA and IncurredATA are by the age a factor develops from, and
+	// PaidShares by the age the share is taken at, each from age 1.
+	PaidATA, IncurredATA, PaidShares []Band
+	LossRatio                        Band
+	// LossRatioDrift is relative to the pool's median drift, which leaves out
+	// the market cycle the companies share (MR-15): the generator has none.
+	LossRatioDrift Band
 }
 
 // AgeCheck scores one development age against a band. Age is 1-based: for a
@@ -219,110 +113,28 @@ func (r Report) String() string {
 	return b.String()
 }
 
-// usableRefs drops reference companies that carry no scorable signal: no
-// earned premium, or an all-zero incurred triangle. Percentile bands handle
-// ordinary outliers; this is a backstop for degenerate data (for example
-// future un-curated per-line-of-business references).
-func usableRefs(refs []ReferenceSet) []ReferenceSet {
-	out := make([]ReferenceSet, 0, len(refs))
-	for _, r := range refs {
-		totalEP := 0.0
-		for _, ep := range r.EarnedPremium {
-			totalEP += ep
-		}
-		if totalEP <= 0 {
-			continue
-		}
-		latest := 0.0
-		for _, v := range r.Incurred.latestDiagonal() {
-			latest += v
-		}
-		if latest <= 0 {
-			continue
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-// CompareToReference scores the generated aggregates against the P5-P95 bands
-// observed across the usable reference companies: volume-weighted age-to-age
-// factors for paid and incurred, paid to date at each age as a share of paid
-// at the last age, the overall ultimate loss ratio, and the loss-ratio drift
-// between the two halves of the accident years. Only ages present in both
-// generated and reference data are checked.
+// Compare scores the generated aggregates against a reference's ranges:
+// volume-weighted age-to-age factors for paid and incurred, paid to date at
+// each age as a share of paid at the last age, the overall ultimate loss
+// ratio, and the loss-ratio drift between the two halves of the accident
+// years. Only ages present in both generated and reference data are checked.
 //
-// The paid shares are taken on full squares on both sides: every generated
-// accident year is valued to the last age, and each company's paid is
-// completed with its later development (MR-17).
-//
-// The drift band is the reference companies' drift relative to the pool's
-// median drift (MR-15). Accident years 1998-2007 span the 2001-2004 hard
-// market, which improved the later accident years of most companies alike,
-// so their raw drifts centre below 1; the generator models no market cycle.
-// Dividing by the median keeps the spread between companies and drops the
-// level they share. The check is a realism bound, not a guard against
-// systematic drift in the model; that guard is a test that switches the
-// model's noise off (TestPresetHasNoSystematicLossRatioDrift).
-//
-// Every generated accident year is valued to the last age, so the loss ratio
-// is scored against each company's developed incurred rather than its latest
-// diagonal, whose recent accident years are still immature (MR-4).
-func CompareToReference(c Comparison, refs []ReferenceSet) Report {
-	refs = usableRefs(refs)
-	paidRef := make([]Triangle, len(refs))
-	incRef := make([]Triangle, len(refs))
-	for i, r := range refs {
-		paidRef[i] = r.Paid
-		incRef[i] = r.Incurred
-	}
-	var devPaidRef []Triangle
-	for _, r := range refs {
-		if len(r.DevelopedPaid.Cells) > 0 {
-			devPaidRef = append(devPaidRef, r.DevelopedPaid)
-		}
-	}
+// Every generated accident year is valued to the last age, and the reference
+// ranges were taken the same way, so the shares and the loss ratio compare
+// full squares (MR-4, MR-17). The check is a realism bound, not a guard
+// against systematic drift in the model; that guard is a test that switches
+// the model's noise off (TestPresetHasNoSystematicLossRatioDrift).
+func Compare(c Comparison, ref ReferenceRanges) Report {
 	report := Report{
-		PaidATA:     checkAges(c.Paid.ATAFactors(), ATABands(paidRef)),
-		IncurredATA: checkAges(c.Incurred.ATAFactors(), ATABands(incRef)),
-		PaidShares:  checkAges(c.Paid.DevelopmentShares(), bandsByAge(devPaidRef, Triangle.DevelopmentShares)),
+		PaidATA:     checkAges(c.Paid.ATAFactors(), ref.PaidATA),
+		IncurredATA: checkAges(c.Incurred.ATAFactors(), ref.IncurredATA),
+		PaidShares:  checkAges(c.Paid.DevelopmentShares(), ref.PaidShares),
 	}
-
-	var lrs []float64
-	for _, r := range refs {
-		if lr, ok := lossRatio(r.developedIncurred(), r.EarnedPremium); ok {
-			lrs = append(lrs, lr)
-		}
-	}
-	lrBand := bandFromValues(lrs)
-	value, ok := lossRatio(c.Incurred, c.EarnedPremium)
-	report.LossRatio = Check{Value: value, Band: lrBand, Within: ok && lrBand.contains(value)}
-
-	var drifts []float64
-	for _, r := range refs {
-		if d, ok := lossRatioDrift(r.developedIncurred(), r.EarnedPremium); ok {
-			drifts = append(drifts, d)
-		}
-	}
-	driftBand := bandFromValues(relativeToMedian(drifts))
-	drift, driftOK := lossRatioDrift(c.Incurred, c.EarnedPremium)
-	report.LossRatioDrift = Check{Value: drift, Band: driftBand, Within: !driftOK || driftBand.contains(drift)}
+	value, ok := LossRatio(c.Incurred, c.EarnedPremium)
+	report.LossRatio = Check{Value: value, Band: ref.LossRatio, Within: ok && ref.LossRatio.contains(value)}
+	drift, ok := LossRatioDrift(c.Incurred, c.EarnedPremium)
+	report.LossRatioDrift = Check{Value: drift, Band: ref.LossRatioDrift, Within: !ok || ref.LossRatioDrift.contains(drift)}
 	return report
-}
-
-// relativeToMedian divides xs by their median, keeping their spread and
-// dropping the level they share. It returns xs unchanged when the median is
-// not positive.
-func relativeToMedian(xs []float64) []float64 {
-	med := Percentile(xs, 50)
-	if math.IsNaN(med) || med <= 0 {
-		return xs
-	}
-	out := make([]float64, len(xs))
-	for i, x := range xs {
-		out[i] = x / med
-	}
-	return out
 }
 
 func checkAges(factors []float64, bands []Band) []AgeCheck {
@@ -338,8 +150,8 @@ func checkAges(factors []float64, bands []Band) []AgeCheck {
 	return checks
 }
 
-// lossRatio is total latest incurred over total earned premium.
-func lossRatio(incurred Triangle, earnedPremium []float64) (float64, bool) {
+// LossRatio is total latest incurred over total earned premium.
+func LossRatio(incurred Triangle, earnedPremium []float64) (float64, bool) {
 	totalIncurred := 0.0
 	for _, v := range incurred.latestDiagonal() {
 		totalIncurred += v
@@ -354,12 +166,12 @@ func lossRatio(incurred Triangle, earnedPremium []float64) (float64, bool) {
 	return totalIncurred / totalEP, true
 }
 
-// lossRatioDrift measures loss-ratio drift across accident years: the ratio of
+// LossRatioDrift measures loss-ratio drift across accident years: the ratio of
 // the second-half aggregate loss ratio to the first-half one, on each origin
 // year's latest value. A value near 1 means a flat loss-ratio trend. Scored on
 // developed values for the reference, so neither side is immature. ok is false
 // when there are too few years or no first-half signal.
-func lossRatioDrift(incurred Triangle, earnedPremium []float64) (float64, bool) {
+func LossRatioDrift(incurred Triangle, earnedPremium []float64) (float64, bool) {
 	latest := incurred.latestDiagonal()
 	n := len(latest)
 	if n < 2 || len(earnedPremium) < n {

@@ -168,29 +168,6 @@ func TestAnnualTrianglesIncurredSubtractsRecoveries(t *testing.T) {
 	}
 }
 
-func TestPercentileInterpolates(t *testing.T) {
-	// Values 10..50; Percentile does not mutate its argument.
-	cases := []struct {
-		p    float64
-		want float64
-	}{
-		{5, 12},  // rank 0.2 -> 10 + 0.2*(20-10)
-		{50, 30}, // rank 2.0 -> xs[2]
-		{95, 48}, // rank 3.8 -> 40 + 0.8*(50-40)
-	}
-	for _, c := range cases {
-		if got := triangle.Percentile([]float64{50, 10, 30, 20, 40}, c.p); !approx(got, c.want) {
-			t.Errorf("Percentile(p=%v) = %v, want %v", c.p, got, c.want)
-		}
-	}
-	if got := triangle.Percentile([]float64{7}, 5); !approx(got, 7) {
-		t.Errorf("Percentile single = %v, want 7", got)
-	}
-	if got := triangle.Percentile(nil, 5); !math.IsNaN(got) {
-		t.Errorf("Percentile(nil) = %v, want NaN", got)
-	}
-}
-
 // Shares are taken over the origins developed to the last age only.
 func TestDevelopmentShares(t *testing.T) {
 	tri := triangle.Triangle{Cells: [][]float64{{20, 60, 100}, {30, 90, 100}, {50}}}
@@ -206,119 +183,30 @@ func TestDevelopmentShares(t *testing.T) {
 	}
 }
 
-func TestBandsAcrossReferenceSets(t *testing.T) {
-	refs := []triangle.ReferenceSet{
-		{Paid: triangle.Triangle{Cells: [][]float64{{100, 150, 165}}}},
-		{Paid: triangle.Triangle{Cells: [][]float64{{100, 200, 210}}}},
-	}
-	paids := make([]triangle.Triangle, len(refs))
-	for i, r := range refs {
-		paids[i] = r.Paid
-	}
-	bands := triangle.ATABands(paids)
-	if len(bands) != 2 {
-		t.Fatalf("got %d bands, want 2", len(bands))
-	}
-	// Full range is the min/max; the scored band is P5-P95 (interpolated).
-	if !approx(bands[0].Min, 1.5) || !approx(bands[0].Max, 2.0) {
-		t.Errorf("age 0 min/max = %+v, want [1.5, 2.0]", bands[0])
-	}
-	if !approx(bands[0].Lo, 1.525) || !approx(bands[0].Hi, 1.975) {
-		t.Errorf("age 0 scored = [%v, %v], want [1.525, 1.975]", bands[0].Lo, bands[0].Hi)
-	}
-	if !approx(bands[1].Min, 1.05) || !approx(bands[1].Max, 1.1) {
-		t.Errorf("age 1 min/max = %+v, want [1.05, 1.1]", bands[1])
-	}
-}
-
-func TestCompareFiltersDegenerateReferences(t *testing.T) {
-	// Two healthy companies plus one with zero earned premium carrying an
-	// extreme paid factor. The zero-premium company must not widen the band.
-	refs := []triangle.ReferenceSet{
-		{Name: "good1", Paid: triangle.Triangle{Cells: [][]float64{{100, 150}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{140, 150}}}, EarnedPremium: []float64{200}},
-		{Name: "good2", Paid: triangle.Triangle{Cells: [][]float64{{100, 160}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{150, 160}}}, EarnedPremium: []float64{250}},
-		{Name: "zeroEP", Paid: triangle.Triangle{Cells: [][]float64{{100, 500}}}, // ATA 5.0
-			Incurred: triangle.Triangle{Cells: [][]float64{{100, 500}}}, EarnedPremium: []float64{0}},
-	}
-	c := triangle.Comparison{
-		Paid:          triangle.Triangle{Cells: [][]float64{{100, 155}}},
-		Incurred:      triangle.Triangle{Cells: [][]float64{{145, 155}}},
-		EarnedPremium: []float64{220},
-	}
-	report := triangle.CompareToReference(c, refs)
-	if len(report.PaidATA) == 0 {
-		t.Fatal("no paid ATA checks")
-	}
-	if report.PaidATA[0].Band.Max > 2.0 {
-		t.Errorf("paid band max = %v; zero-premium company was not filtered out", report.PaidATA[0].Band.Max)
-	}
-}
-
-func TestCompareFiltersZeroIncurredReferences(t *testing.T) {
-	// Two healthy companies plus one with positive earned premium but an
-	// all-zero incurred latest diagonal, carrying an extreme incurred factor
-	// via a nonzero paid triangle. The zero-incurred company must not widen
-	// the band.
-	refs := []triangle.ReferenceSet{
-		{Name: "good1", Paid: triangle.Triangle{Cells: [][]float64{{100, 150}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{140, 150}}}, EarnedPremium: []float64{200}},
-		{Name: "good2", Paid: triangle.Triangle{Cells: [][]float64{{100, 160}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{150, 160}}}, EarnedPremium: []float64{250}},
-		{Name: "zeroIncurred", Paid: triangle.Triangle{Cells: [][]float64{{100, 500}}}, // extreme paid ATA 5.0
-			Incurred: triangle.Triangle{Cells: [][]float64{{0, 0}}}, EarnedPremium: []float64{200}},
-	}
-	c := triangle.Comparison{
-		Paid:          triangle.Triangle{Cells: [][]float64{{100, 155}}},
-		Incurred:      triangle.Triangle{Cells: [][]float64{{145, 155}}},
-		EarnedPremium: []float64{220},
-	}
-	report := triangle.CompareToReference(c, refs)
-	if len(report.PaidATA) == 0 {
-		t.Fatal("no paid ATA checks")
-	}
-	if report.PaidATA[0].Band.Max > 2.0 {
-		t.Errorf("paid band max = %v; zero-incurred company was not filtered out", report.PaidATA[0].Band.Max)
-	}
-}
-
 func TestCompareFailsWhenGeneratedHasNoPremium(t *testing.T) {
-	refs := []triangle.ReferenceSet{
-		{Name: "a", Incurred: triangle.Triangle{Cells: [][]float64{{140, 150}}}, EarnedPremium: []float64{200}},
-		{Name: "b", Incurred: triangle.Triangle{Cells: [][]float64{{210, 200}}}, EarnedPremium: []float64{250}},
-	}
 	c := triangle.Comparison{
 		Incurred:      triangle.Triangle{Cells: [][]float64{{180, 180}}},
 		EarnedPremium: []float64{0}, // no premium -> loss ratio undefined
 	}
-	report := triangle.CompareToReference(c, refs)
+	report := triangle.Compare(c, triangle.ReferenceRanges{LossRatio: triangle.Band{Lo: 0, Hi: 10}})
 	if report.LossRatio.Within {
 		t.Error("loss ratio scored as within despite zero generated premium")
 	}
 }
 
-func TestCompareToReferencePassesInsideBands(t *testing.T) {
-	ref := []triangle.ReferenceSet{
-		{
-			Name:          "a",
-			Paid:          triangle.Triangle{Cells: [][]float64{{100, 150}}},
-			Incurred:      triangle.Triangle{Cells: [][]float64{{140, 150}}},
-			EarnedPremium: []float64{200}, // LR 0.75
-		},
-		{
-			Name:          "b",
-			Paid:          triangle.Triangle{Cells: [][]float64{{100, 200}}},
-			Incurred:      triangle.Triangle{Cells: [][]float64{{210, 200}}},
-			EarnedPremium: []float64{250}, // LR 0.8
-		},
+func TestComparePassesInsideBands(t *testing.T) {
+	ref := triangle.ReferenceRanges{
+		PaidATA:     []triangle.Band{{Lo: 1.5, Hi: 2}},
+		IncurredATA: []triangle.Band{{Lo: 0.95, Hi: 1.08}},
+		PaidShares:  []triangle.Band{{Lo: 0.5, Hi: 0.67}},
+		LossRatio:   triangle.Band{Lo: 0.75, Hi: 0.8},
 	}
 	inside := triangle.Comparison{
 		Paid:          triangle.Triangle{Cells: [][]float64{{100, 180}}},
 		Incurred:      triangle.Triangle{Cells: [][]float64{{180, 180}}},
 		EarnedPremium: []float64{230}, // LR ~0.78
 	}
-	report := triangle.CompareToReference(inside, ref)
+	report := triangle.Compare(inside, ref)
 	if !report.Pass() {
 		t.Errorf("expected pass, got %+v", report)
 	}
@@ -331,7 +219,7 @@ func TestCompareToReferencePassesInsideBands(t *testing.T) {
 		Incurred:      triangle.Triangle{Cells: [][]float64{{180, 300}}},
 		EarnedPremium: []float64{100}, // LR 3.0 outside [0.75, 0.8]
 	}
-	report = triangle.CompareToReference(outside, ref)
+	report = triangle.Compare(outside, ref)
 	if report.Pass() {
 		t.Errorf("expected failure, got %+v", report)
 	}
@@ -341,18 +229,13 @@ func TestCompareToReferencePassesInsideBands(t *testing.T) {
 }
 
 func TestAgeChecksAreOneBased(t *testing.T) {
-	refs := []triangle.ReferenceSet{
-		{Name: "a", Paid: triangle.Triangle{Cells: [][]float64{{100, 150, 165}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{140, 150, 165}}}, EarnedPremium: []float64{200}},
-		{Name: "b", Paid: triangle.Triangle{Cells: [][]float64{{100, 160, 176}}},
-			Incurred: triangle.Triangle{Cells: [][]float64{{150, 160, 176}}}, EarnedPremium: []float64{250}},
-	}
+	ref := triangle.ReferenceRanges{PaidATA: []triangle.Band{{Lo: 1.5, Hi: 1.6}, {Lo: 1, Hi: 1.2}}}
 	c := triangle.Comparison{
 		Paid:          triangle.Triangle{Cells: [][]float64{{100, 155, 170}}},
 		Incurred:      triangle.Triangle{Cells: [][]float64{{145, 155, 170}}},
 		EarnedPremium: []float64{220},
 	}
-	report := triangle.CompareToReference(c, refs)
+	report := triangle.Compare(c, ref)
 	if len(report.PaidATA) != 2 {
 		t.Fatalf("got %d paid checks, want 2", len(report.PaidATA))
 	}
