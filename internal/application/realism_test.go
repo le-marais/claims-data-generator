@@ -109,7 +109,7 @@ func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
 	share := func(sections ...string) float64 {
 		t.Helper()
 		check := application.RealismCheck{Line: application.PrivatePassengerAuto, Sections: sections}
-		res, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, check)
+		res, err := application.RunRealismCheck(ds, req.LOB, req.Period, check)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
 	if checked <= 0 || checked >= 1 || math.Abs(checked+rest-1) > 1e-9 {
 		t.Errorf("paid shares = %v and %v, want two proper shares adding up to 1", checked, rest)
 	}
-	if _, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, application.RealismCheck{Line: "hull", Sections: liability}); err == nil || !strings.Contains(err.Error(), application.CommercialAuto) {
+	if _, err := application.RunRealismCheck(ds, req.LOB, req.Period, application.RealismCheck{Line: "hull", Sections: liability}); err == nil || !strings.Contains(err.Error(), application.CommercialAuto) {
 		t.Errorf("unknown reference: err = %v, want one listing the references", err)
 	}
 }
@@ -131,7 +131,7 @@ func presetRequest(t *testing.T, id string, initialBookSize int) application.Gen
 	if err != nil {
 		t.Fatal(err)
 	}
-	return application.GenerateRequest{LOB: l, StartYear: 1998, Years: 10, InitialBookSize: initialBookSize}
+	return application.GenerateRequest{LOB: l, Period: shared.CalendarYears(1998, 10), InitialBookSize: initialBookSize}
 }
 
 // clearFrequencyChanges removes every section's occurrence frequency
@@ -180,7 +180,7 @@ func TestPresetsAreRealistic(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					report, err := application.EvaluateRealism(ds, req.StartYear, req.Years, sections, refs)
+					report, err := application.EvaluateRealism(ds, req.Period, sections, refs)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -196,13 +196,13 @@ func TestPresetsAreRealistic(t *testing.T) {
 func TestEvaluateRealismProducesChecksAtEveryAge(t *testing.T) {
 	refs := referenceFor(t, application.PrivatePassengerAuto)
 	req := request(t)
-	req.Years = 10
+	req.Period = shared.CalendarYears(1998, 10)
 	req.InitialBookSize = 2000
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(1), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := application.EvaluateRealism(ds, req.StartYear, req.Years, scoredSections(t, "motor-personal", req.LOB), refs)
+	report, err := application.EvaluateRealism(ds, req.Period, scoredSections(t, "motor-personal", req.LOB), refs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,14 +226,14 @@ func TestRealismScoresOnlyTheScoredSections(t *testing.T) {
 	refs := referenceFor(t, application.PrivatePassengerAuto)
 	report := func(ownDamageMeanDays float64) triangle.Report {
 		req := request(t)
-		req.Years = 10
+		req.Period = shared.CalendarYears(1998, 10)
 		req.InitialBookSize = 3000
 		req.LOB.Claims.Sections[ownDamage].CloseLag.MeanDays = ownDamageMeanDays
 		ds, err := application.GenerateDataset(t.Context(), random.NewSource(5), req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		report, err := application.EvaluateRealism(ds, req.StartYear, req.Years, scoredSections(t, "motor-personal", req.LOB), refs)
+		report, err := application.EvaluateRealism(ds, req.Period, scoredSections(t, "motor-personal", req.LOB), refs)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,11 +250,11 @@ func TestScoredSectionPremiumAndClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	liability, err := application.SectionComparison(ds, req.StartYear, req.Years, scoredSections(t, "motor-personal", req.LOB))
+	liability, err := application.SectionComparison(ds, req.Period, scoredSections(t, "motor-personal", req.LOB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,13 +305,13 @@ func pooledLiabilityDrift(t *testing.T, presetID string, req application.Generat
 			defer wg.Done()
 			ds, err := application.GenerateDataset(t.Context(), random.NewSource(seed), req)
 			if err == nil {
-				comps[i], err = application.SectionComparison(ds, req.StartYear, req.Years, sections)
+				comps[i], err = application.SectionComparison(ds, req.Period, sections)
 			}
 			errs[i] = err
 		}()
 	}
 	wg.Wait()
-	half := req.Years / 2
+	half := req.Period.Years() / 2
 	var inc1, ep1, inc2, ep2 float64
 	for i, c := range comps {
 		if errs[i] != nil {
@@ -321,7 +321,7 @@ func pooledLiabilityDrift(t *testing.T, presetID string, req application.Generat
 			switch {
 			case j < half:
 				inc1, ep1 = inc1+row[len(row)-1], ep1+c.EarnedPremium[j]
-			case j >= req.Years-half:
+			case j >= req.Period.Years()-half:
 				inc2, ep2 = inc2+row[len(row)-1], ep2+c.EarnedPremium[j]
 			}
 		}
@@ -386,11 +386,11 @@ func TestRealismScoresTheUnionOfScoredSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := application.SectionComparison(ds, req.StartYear, req.Years, []int{ownDamage, thirdPartyProperty, thirdPartyInjury, weather})
+	all, err := application.SectionComparison(ds, req.Period, []int{ownDamage, thirdPartyProperty, thirdPartyInjury, weather})
 	if err != nil {
 		t.Fatal(err)
 	}
-	book, err := application.SectionComparison(ds, req.StartYear, req.Years, nil)
+	book, err := application.SectionComparison(ds, req.Period, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestSectionComparisonStopsAtAgeTen(t *testing.T) {
 			{ID: 2, ClaimID: 1, Type: transaction.Payment, Date: shared.NewDate(2009, time.June, 1), Amount: shared.FromDollars(200)},
 		},
 	}
-	c, err := application.SectionComparison(ds, 1998, 1, nil)
+	c, err := application.SectionComparison(ds, shared.CalendarYears(1998, 1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

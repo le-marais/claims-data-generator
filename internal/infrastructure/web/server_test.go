@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
@@ -302,12 +303,12 @@ func TestDownloadMatchesTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(7), application.GenerateRequest{
-		LOB: params.ToDomain(), StartYear: 1998, Years: 2, InitialBookSize: 300,
+		LOB: params.ToDomain(), Period: shared.CalendarYears(1998, 2), InitialBookSize: 300,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, 1998, 2, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, shared.CalendarYears(1998, 2), triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
@@ -57,7 +58,7 @@ func TestGoldenAggregateCSVBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,11 +130,11 @@ func annualHash(t *testing.T, presetID string, req application.GenerateRequest) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	liability, err := application.SectionComparison(ds, req.StartYear, req.Years, scoredSections(t, presetID, req.LOB))
+	liability, err := application.SectionComparison(ds, req.Period, scoredSections(t, presetID, req.LOB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,8 +177,8 @@ func TestGoldenSurgeAndBinderBooks(t *testing.T) {
 		req  application.GenerateRequest
 		want string
 	}{
-		{"motor-injury-surge", application.GenerateRequest{LOB: surge, StartYear: 1998, Years: 10, InitialBookSize: 500}, wantSurgeHash},
-		{"property binders", application.GenerateRequest{LOB: property, StartYear: 1998, Years: 3, InitialBookSize: 500}, wantBinderHash},
+		{"motor-injury-surge", application.GenerateRequest{LOB: surge, Period: shared.CalendarYears(1998, 10), InitialBookSize: 500}, wantSurgeHash},
+		{"property binders", application.GenerateRequest{LOB: property, Period: shared.CalendarYears(1998, 3), InitialBookSize: 500}, wantBinderHash},
 	} {
 		if got := csvHash(t, c.req); got != c.want {
 			t.Errorf("%s: golden CSV hash mismatch:\n got: %s\nwant: %s", c.name, got, c.want)
@@ -195,7 +196,7 @@ func csvHash(t *testing.T, req application.GenerateRequest) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}

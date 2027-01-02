@@ -23,13 +23,13 @@ func monthEnd(year int, m time.Month) shared.Date { return shared.NewMonth(year,
 func TestCutAtAgreesWithAggregatingTheCutLedger(t *testing.T) {
 	for _, preset := range []string{"motor-personal", "motor-commercial"} {
 		req := presetRequest(t, preset, 500)
-		req.Years = 4
+		req.Period = shared.CalendarYears(1998, 4)
 		ds, err := application.GenerateDataset(t.Context(), random.NewSource(11), req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, basis := range []triangle.OriginBasis{triangle.AccidentMonth, triangle.UnderwritingMonth} {
-			ag, err := application.Aggregate(ds, req.StartYear, req.Years, basis)
+			ag, err := application.Aggregate(ds, req.Period, basis)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,7 +43,7 @@ func TestCutAtAgreesWithAggregatingTheCutLedger(t *testing.T) {
 						t.Fatal(err)
 					}
 					months := shared.MonthsBetween(ag.Grid.StartMonth, date.Month()) + 1
-					origins := min(months, req.Years*12)
+					origins := min(months, req.Period.Months())
 					want, err := triangle.BuildMonthlyGrid(ex.Dataset.Policies, ex.Dataset.Claims, ex.Dataset.Transactions, ag.Grid.StartMonth, origins, basis)
 					if err != nil {
 						t.Fatal(err)
@@ -78,12 +78,12 @@ func TestCutAtAgreesWithAggregatingTheCutLedger(t *testing.T) {
 // happens after the date.
 func TestCutAtHoldsOnlyWhatWasKnown(t *testing.T) {
 	req := presetRequest(t, "motor-personal", 4000)
-	req.Years = 4
+	req.Period = shared.CalendarYears(1998, 4)
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(11), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestCutAtHoldsOnlyWhatWasKnown(t *testing.T) {
 }
 
 func TestCutAtRejects(t *testing.T) {
-	full := application.Aggregates{StartYear: 1998}
+	full := application.Aggregates{Period: shared.CalendarYears(1998, 1)}
 	for name, c := range map[string]struct {
 		ds   application.Dataset
 		date shared.Date

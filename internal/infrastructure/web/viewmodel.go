@@ -132,7 +132,7 @@ func buildResponse(req generateRequest, ds application.Dataset, ag application.A
 			Claims:          len(ds.Claims),
 			Transactions:    len(ds.Transactions),
 		},
-		Summary: summaryView(application.Summarize(ds, req.StartYear, req.Years)),
+		Summary: summaryView(application.Summarize(ds, req.period())),
 		Triangles: trianglesJSON{
 			Paid:     triangleView(ag.Annual.Paid),
 			NetPaid:  triangleView(ag.Annual.NetPaid),

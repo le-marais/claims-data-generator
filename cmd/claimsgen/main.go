@@ -138,16 +138,24 @@ func (f *runFlags) load(stderr io.Writer) (lob.LineOfBusiness, int) {
 	return l, 0
 }
 
+// period is the calendar years the flags name.
+func (f *runFlags) period() shared.Period {
+	return shared.CalendarYears(f.startYear, f.years)
+}
+
 // generate loads the line of business and generates the run.
 func (f *runFlags) generate(stderr io.Writer) (lob.LineOfBusiness, application.Dataset, int) {
 	l, code := f.load(stderr)
 	if code != 0 {
 		return l, application.Dataset{}, code
 	}
+	if f.years < 1 {
+		fmt.Fprintf(stderr, "claimsgen: years: must be at least 1, got %d\n", f.years)
+		return l, application.Dataset{}, 1
+	}
 	ds, err := application.GenerateDataset(context.Background(), random.NewSource(f.seed), application.GenerateRequest{
 		LOB:             l,
-		StartYear:       f.startYear,
-		Years:           f.years,
+		Period:          f.period(),
 		InitialBookSize: f.initialBookSize,
 	})
 	if err != nil {
@@ -181,7 +189,7 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		// Checked before spending time on the run.
 		d, err := shared.ParseDate(*valuation)
 		if err == nil {
-			err = application.CheckValuationDate(d, rf.startYear)
+			err = application.CheckValuationDate(d, rf.period())
 		} else {
 			err = fmt.Errorf("valuation date: %w", err)
 		}
@@ -197,7 +205,7 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	ag, err := application.Aggregate(ds, rf.startYear, rf.years, basis)
+	ag, err := application.Aggregate(ds, rf.period(), basis)
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
@@ -280,7 +288,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	res, err := application.RunRealismCheck(ds, l, rf.startYear, rf.years, check)
+	res, err := application.RunRealismCheck(ds, l, rf.period(), check)
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1

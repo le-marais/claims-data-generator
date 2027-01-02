@@ -324,6 +324,21 @@ func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy)
 	return claims
 }
 
+// OccurringIn keeps the claims occurring in the period, in their order, and
+// numbers them from 1 again. The claims stage simulates whole calendar years.
+// Later stages draw each claim's streams from its StreamKey, not its ID, so
+// renumbering moves no draw.
+func OccurringIn(claims []Claim, p shared.Period) []Claim {
+	var kept []Claim
+	for _, c := range claims {
+		if p.Contains(c.OccurrenceDate) {
+			c.ID = len(kept) + 1
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
 // span is the days a loss can occur on: from first, for days days.
 type span struct {
 	first shared.Date

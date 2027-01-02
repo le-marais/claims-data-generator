@@ -31,7 +31,7 @@ func sectionFixture(t *testing.T) (application.Dataset, application.Aggregates) 
 			{ID: 2, PolicyID: 1, Section: 0, OccurrenceDate: shared.NewDate(1998, time.March, 2), Episodes: []claim.Episode{{Open: shared.NewDate(1998, time.March, 5)}}},
 		},
 	}
-	ag, err := application.Aggregate(ds, 1998, 1, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, shared.CalendarYears(1998, 1), triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}

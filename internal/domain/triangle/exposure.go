@@ -104,14 +104,15 @@ func ExposureByMonth(policies []policy.Policy, startMonth shared.Month, months i
 }
 
 // EarnedPremiumByYear spreads each policy's premium over its cover period and
-// sums the portion earned in each calendar year of the window. It rolls up
-// ExposureByMonth on the accident basis, so the yearly and monthly views agree
-// by construction.
-func EarnedPremiumByYear(policies []policy.Policy, startYear, years int) []float64 {
-	monthly := ExposureByMonth(policies, shared.NewMonth(startYear, time.January), years*12, AccidentMonth)
-	earned := make([]float64, years)
-	for i, m := range monthly {
-		earned[i/12] += m.Premium
+// sums the portion earned in each calendar year the period touches, counting
+// only the period's months, so a part year holds what it earned in them. It
+// rolls up ExposureByMonth on the accident basis, so the yearly and monthly
+// views agree by construction.
+func EarnedPremiumByYear(policies []policy.Policy, p shared.Period) []float64 {
+	monthly := ExposureByMonth(policies, p.From, p.Months(), AccidentMonth)
+	earned := make([]float64, p.Years())
+	for _, m := range monthly {
+		earned[m.Month.Year()-p.StartYear()] += m.Premium
 	}
 	return earned
 }

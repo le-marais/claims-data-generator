@@ -133,7 +133,7 @@ func TestExposureByMonthAddsUpPoliciesInForce(t *testing.T) {
 
 func TestEarnedPremiumByYearIsTheMonthlySumsRolledUp(t *testing.T) {
 	policies := []policy.Policy{dollarADayPolicy()}
-	yearly := triangle.EarnedPremiumByYear(policies, 1998, 2)
+	yearly := triangle.EarnedPremiumByYear(policies, shared.CalendarYears(1998, 2))
 	monthly := triangle.ExposureByMonth(policies, shared.NewMonth(1998, time.January), 24, triangle.AccidentMonth)
 	for y := 0; y < 2; y++ {
 		sum := 0.0

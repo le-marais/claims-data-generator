@@ -161,6 +161,11 @@ type generateRequest struct {
 	Params          config.LOBParams `json:"params"`
 }
 
+// period is the calendar years the request names.
+func (r generateRequest) period() shared.Period {
+	return shared.CalendarYears(r.StartYear, r.Years)
+}
+
 // checkRequest is a run and the optional realism check to make of it: the
 // reference line and the sections of cover to compare with it.
 type checkRequest struct {
@@ -217,8 +222,7 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	}
 	ds, err := application.GenerateDataset(ctx, random.NewSource(seed), application.GenerateRequest{
 		LOB:             line,
-		StartYear:       req.StartYear,
-		Years:           req.Years,
+		Period:          req.period(),
 		InitialBookSize: req.InitialBookSize,
 	})
 	if errors.Is(err, context.Canceled) {
@@ -227,7 +231,7 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	if err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, basis)
+	ag, err := application.Aggregate(ds, req.period(), basis)
 	if err != nil {
 		return run{}, &runError{http.StatusInternalServerError, err.Error()}
 	}
@@ -273,7 +277,7 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	result, err := application.RunRealismCheck(res.ds, res.line, res.req.StartYear, res.req.Years, check)
+	result, err := application.RunRealismCheck(res.ds, res.line, res.req.period(), check)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -305,7 +309,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
 			return
 		}
-		if err := application.CheckValuationDate(date, req.StartYear); err != nil {
+		if err := application.CheckValuationDate(date, req.period()); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -359,10 +363,14 @@ func downloadName(req generateRequest, date shared.Date) string {
 	return fmt.Sprintf("%s-seed-%s.zip", name, req.Seed)
 }
 
-// checkRunSize rejects a run that would be too large to be a deliberate ask.
-// Lower bounds stay with the use case; these upper bounds are a property of
-// this interface, which is why the CLI does not share them.
+// checkRunSize rejects a run of no years, and one that would be too large to
+// be a deliberate ask. The use case takes a period of months, so the bound on
+// years is checked here; the other lower bounds stay with it. The upper bounds
+// are a property of this interface, which is why the CLI does not share them.
 func checkRunSize(l lob.LineOfBusiness, years, initialBookSize int) error {
+	if years < 1 {
+		return fmt.Errorf("years: must be at least 1, got %d", years)
+	}
 	if years > maxYears {
 		return fmt.Errorf("years: must be at most %d, got %d", maxYears, years)
 	}

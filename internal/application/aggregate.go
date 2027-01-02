@@ -1,9 +1,6 @@
 package application
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
@@ -21,9 +18,11 @@ const developmentYears = 10
 // the UI's triangle tab must not change grain when the origin-basis knob
 // moves; the knob governs the monthly output.
 type Aggregates struct {
-	Basis         triangle.OriginBasis
-	StartYear     int
-	Years         int
+	Basis triangle.OriginBasis
+	// Period is what the run covers. The grid and exposure hold its months,
+	// and Annual and EarnedPremium the calendar years it touches, a part year
+	// holding only its months in the period.
+	Period        shared.Period
 	Grid          triangle.MonthlyGrid
 	Exposure      []triangle.MonthExposure
 	Annual        triangle.AnnualSet
@@ -32,15 +31,14 @@ type Aggregates struct {
 
 // Aggregate aggregates a generated dataset. It draws no randomness and mutates
 // nothing, so it cannot affect the reproducibility of a run.
-func Aggregate(ds Dataset, startYear, years int, basis triangle.OriginBasis) (Aggregates, error) {
+func Aggregate(ds Dataset, p shared.Period, basis triangle.OriginBasis) (Aggregates, error) {
 	if err := basis.Validate(); err != nil {
 		return Aggregates{}, err
 	}
-	if years < 1 {
-		return Aggregates{}, fmt.Errorf("years: must be at least 1, got %d", years)
+	if err := p.Validate(); err != nil {
+		return Aggregates{}, err
 	}
-	start := shared.NewMonth(startYear, time.January)
-	months := years * 12
+	start, months := p.From, p.Months()
 	grid, err := triangle.BuildMonthlyGrid(ds.Policies, ds.Claims, ds.Transactions, start, months, basis, ds.Premium.Declarations...)
 	if err != nil {
 		return Aggregates{}, err
@@ -54,11 +52,10 @@ func Aggregate(ds Dataset, startYear, years int, basis triangle.OriginBasis) (Ag
 	}
 	return Aggregates{
 		Basis:         basis,
-		StartYear:     startYear,
-		Years:         years,
+		Period:        p,
 		Grid:          grid,
 		Exposure:      triangle.ExposureByMonth(ds.Policies, start, months, basis),
 		Annual:        accident.AnnualTriangles(developmentYears),
-		EarnedPremium: triangle.EarnedPremiumByYear(ds.Policies, startYear, years),
+		EarnedPremium: triangle.EarnedPremiumByYear(ds.Policies, p),
 	}, nil
 }

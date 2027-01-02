@@ -2,7 +2,6 @@ package application_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
@@ -13,14 +12,13 @@ import (
 // Jan 1 of startYear+years, so the CSV cannot carry a trailing partial year.
 func TestNoClaimsOutsideWindow(t *testing.T) {
 	req := request(t)
-	req.StartYear = 1998
-	req.Years = 10
+	req.Period = shared.CalendarYears(1998, 10)
 	req.InitialBookSize = 4000
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(1), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	windowEnd := shared.NewDate(req.StartYear+req.Years, time.January, 1)
+	windowEnd := req.Period.To.End().AddDays(1)
 	for _, c := range ds.Claims {
 		if !c.OccurrenceDate.Before(windowEnd) {
 			t.Fatalf("claim %d occurred %s, outside window", c.ID, c.OccurrenceDate)
@@ -32,14 +30,13 @@ func TestNoClaimsOutsideWindow(t *testing.T) {
 // per-year summary agree once no claim falls outside the window.
 func TestHeaderCountMatchesSummary(t *testing.T) {
 	req := request(t)
-	req.StartYear = 1998
-	req.Years = 10
+	req.Period = shared.CalendarYears(1998, 10)
 	req.InitialBookSize = 4000
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(1), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := application.Summarize(ds, req.StartYear, req.Years)
+	report := application.Summarize(ds, req.Period)
 	if len(ds.Claims) != report.Total.Claims {
 		t.Fatalf("header count %d != summary total %d", len(ds.Claims), report.Total.Claims)
 	}

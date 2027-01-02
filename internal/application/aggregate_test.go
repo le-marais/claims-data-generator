@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
@@ -14,7 +15,7 @@ func TestAggregateGridCountsEveryClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,11 +38,11 @@ func TestAggregateGridReconcilesWithTheSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary := application.Summarize(ds, req.StartYear, req.Years)
+	summary := application.Summarize(ds, req.Period)
 
 	sum := func(cells [][]float64) float64 {
 		total := 0.0
@@ -67,20 +68,20 @@ func TestAggregateExposureMatchesTheYearlyPremium(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ag.Exposure) != req.Years*12 {
-		t.Fatalf("got %d exposure months, want %d", len(ag.Exposure), req.Years*12)
+	if len(ag.Exposure) != req.Period.Months() {
+		t.Fatalf("got %d exposure months, want %d", len(ag.Exposure), req.Period.Months())
 	}
-	for y := 0; y < req.Years; y++ {
+	for y := 0; y < req.Period.Years(); y++ {
 		sum := 0.0
 		for i := y * 12; i < (y+1)*12; i++ {
 			sum += ag.Exposure[i].Premium
 		}
 		if diff := sum - ag.EarnedPremium[y]; diff > 0.01 || diff < -0.01 {
-			t.Errorf("year %d: monthly premium sum = %v, yearly = %v", req.StartYear+y, sum, ag.EarnedPremium[y])
+			t.Errorf("year %d: monthly premium sum = %v, yearly = %v", req.Period.StartYear()+y, sum, ag.EarnedPremium[y])
 		}
 	}
 }
@@ -91,11 +92,11 @@ func TestAggregateUnderwritingBasisLeavesTheAnnualViewAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accident, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.AccidentMonth)
+	accident, err := application.Aggregate(ds, req.Period, triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	underwriting, err := application.Aggregate(ds, req.StartYear, req.Years, triangle.UnderwritingMonth)
+	underwriting, err := application.Aggregate(ds, req.Period, triangle.UnderwritingMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,10 +118,10 @@ func TestAggregateUnderwritingBasisLeavesTheAnnualViewAlone(t *testing.T) {
 }
 
 func TestAggregateRejectsBadArguments(t *testing.T) {
-	if _, err := application.Aggregate(application.Dataset{}, 1998, 0, triangle.AccidentMonth); err == nil {
+	if _, err := application.Aggregate(application.Dataset{}, shared.CalendarYears(1998, 0), triangle.AccidentMonth); err == nil {
 		t.Error("want an error for zero years")
 	}
-	if _, err := application.Aggregate(application.Dataset{}, 1998, 3, triangle.OriginBasis("policy")); err == nil {
+	if _, err := application.Aggregate(application.Dataset{}, shared.CalendarYears(1998, 3), triangle.OriginBasis("policy")); err == nil {
 		t.Error("want an error for an unknown basis")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
@@ -28,8 +29,7 @@ func request(t *testing.T) application.GenerateRequest {
 	}
 	return application.GenerateRequest{
 		LOB:             l,
-		StartYear:       1998,
-		Years:           3,
+		Period:          shared.CalendarYears(1998, 3),
 		InitialBookSize: 500,
 	}
 }
@@ -81,7 +81,7 @@ func TestGenerateDatasetValidatesRequest(t *testing.T) {
 		mutate func(*application.GenerateRequest)
 		want   string
 	}{
-		{"years", func(r *application.GenerateRequest) { r.Years = 0 }, "years"},
+		{"period", func(r *application.GenerateRequest) { r.Period = shared.CalendarYears(1998, 0) }, "period"},
 		{"book size", func(r *application.GenerateRequest) { r.InitialBookSize = 0 }, "initial book size"},
 		{"lob", func(r *application.GenerateRequest) { r.LOB.Book.Spread = -1 }, "book.spread"},
 	}
