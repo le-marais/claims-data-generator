@@ -24,7 +24,7 @@ type GenerateRequest struct {
 	Period shared.Period
 	// InitialBookSize is the policies written in the period's first calendar
 	// year, or the fleets on a fleet book, even when the period starts part
-	// way through it.
+	// way through it, and before any change to the policies written.
 	InitialBookSize int
 }
 
@@ -76,16 +76,11 @@ func GenerateDataset(ctx context.Context, src shared.RandomSource, req GenerateR
 	if err != nil {
 		return Dataset{}, err
 	}
-	for i, c := range req.LOB.ChangesOverTime {
-		if c.Target == lob.PoliciesTarget {
-			return Dataset{}, fmt.Errorf("change %d (%s): changes to policies written are not supported yet", i+1, c.Target)
-		}
-	}
 	cal, err := calendar.Lookup(req.LOB.BusinessDays.Calendar)
 	if err != nil {
 		return Dataset{}, fmt.Errorf("business_days.calendar: %w", err)
 	}
-	sim := policy.NewBookSimulator(req.LOB.Book, req.LOB.Pricing)
+	sim := policy.NewBookSimulator(req.LOB.Book, req.LOB.Pricing).WithSchedule(schedules.Policies)
 	startYear, years := req.Period.StartYear(), req.Period.Years()
 	book := sim.Simulate(src.Split("book"), startYear, years, req.InitialBookSize)
 	if !req.LOB.Book.AnnualBinders {

@@ -634,6 +634,23 @@ func TestFieldsEndpoint(t *testing.T) {
 	}
 }
 
+// withChange adds a change over time to a request body.
+func withChange(b map[string]any, c config.Change) {
+	params := b["params"].(config.LOBParams)
+	params.ChangesOverTime = append(params.ChangesOverTime, c)
+	b["params"] = params
+}
+
+// A book that stops writing leaves years with no premium and no claims.
+func TestGenerateWithNoPoliciesWritten(t *testing.T) {
+	body := generateBody(t)
+	body["to"] = "2000-12"
+	withChange(body, config.Change{Target: "policies", Factor: 0, From: "1998-01"})
+	if rec := do(t, newTestServer(t), "POST", "/api/generate", body); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestGenerateRejectsOversizedRuns(t *testing.T) {
 	cases := []struct {
 		name string
@@ -652,6 +669,34 @@ func TestGenerateRejectsOversizedRuns(t *testing.T) {
 				b["params"] = params
 			},
 			"run too large",
+		},
+		{
+			// The usual book is under the cap; the change takes it over.
+			"policies change above the cap", func(b map[string]any) {
+				b["initial_book_size"] = 400_000
+				withChange(b, config.Change{Target: "policies", Factor: 4, From: "1999-01"})
+			},
+			"with its changes to policies written",
+		},
+		{
+			// A run simulates the usual book in full before it drops any.
+			"policies change below the cap of a book above it", func(b map[string]any) {
+				b["initial_book_size"] = 1_000_000
+				withChange(b, config.Change{Target: "policies", Factor: 0, From: "1998-01"})
+			},
+			"run too large",
+		},
+		{
+			"policies change outside the period", func(b map[string]any) {
+				withChange(b, config.Change{Target: "policies", Factor: 2, From: "2000-01"})
+			},
+			"change 1 (policies): starts 2000-01, outside the period 1998-01 to 1999-12",
+		},
+		{
+			"change with no start", func(b map[string]any) {
+				withChange(b, config.Change{Target: "policies", Factor: 2})
+			},
+			"change 1 (policies): needs exactly one of from and months_before_end",
 		},
 	}
 	for _, tc := range cases {

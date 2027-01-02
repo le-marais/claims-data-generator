@@ -233,7 +233,7 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
 	line := req.Params.ToDomain()
-	if err := checkRunSize(line, period.Years(), req.InitialBookSize); err != nil {
+	if err := checkRunSize(line, period, req.InitialBookSize); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
 	ds, err := application.GenerateDataset(ctx, random.NewSource(seed), application.GenerateRequest{
@@ -391,20 +391,34 @@ func downloadName(req generateRequest, date shared.Date) string {
 	return fmt.Sprintf("%s-seed-%s.zip", name, req.Seed)
 }
 
-// checkRunSize rejects a run too large to be a deliberate ask. years is the
-// calendar years the period touches; the lower bounds stay with the period and
-// the use case. The upper bounds are a property of this interface, which is why
-// the CLI does not share them.
-func checkRunSize(l lob.LineOfBusiness, years, initialBookSize int) error {
+// checkRunSize rejects a run too large to be a deliberate ask, and a change
+// over time that does not fit the period, which it needs to size the run. The
+// years it counts are the calendar years the period touches; the lower bounds
+// stay with the period and the use case. The upper bounds are a property of
+// this interface, which is why the CLI does not share them.
+//
+// A run simulates its usual book in full before it drops any policy, so that
+// has to fit whatever the changes, as well as the book with them.
+func checkRunSize(l lob.LineOfBusiness, period shared.Period, initialBookSize int) error {
+	years := period.Years()
 	if years > maxYears {
 		return fmt.Errorf("years: must be at most %d, got %d", maxYears, years)
 	}
 	if initialBookSize > maxInitialBookSize {
 		return fmt.Errorf("initial book size: must be at most %d, got %d", maxInitialBookSize, initialBookSize)
 	}
-	if projected := policy.ProjectedSize(l.Book, years, initialBookSize); projected > maxProjectedPolicies {
-		return fmt.Errorf("run too large: an initial book of %d over %d years at growth %g projects to about %.0f policies, more than the %d limit",
-			initialBookSize, years, l.Book.GrowthFactor, projected, maxProjectedPolicies)
+	schedules, err := l.Schedules(period)
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct {
+		written *shared.Schedule
+		note    string
+	}{{nil, ""}, {schedules.Policies, " with its changes to policies written"}} {
+		if projected := policy.ProjectedSize(l.Book, period.StartYear(), years, initialBookSize, c.written); projected > maxProjectedPolicies {
+			return fmt.Errorf("run too large: an initial book of %d over %d years at growth %g%s projects to about %.0f policies, more than the %d limit",
+				initialBookSize, years, l.Book.GrowthFactor, c.note, projected, maxProjectedPolicies)
+		}
 	}
 	return nil
 }

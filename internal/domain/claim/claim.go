@@ -26,8 +26,11 @@ import (
 // cost. The other fields are what the simulation knows about the claim from
 // its policy, which later stages need. Record is the claims.csv view of it.
 type Claim struct {
-	ID             int
-	PolicyID       int
+	ID       int
+	PolicyID int
+	// PolicyKey is the policy's Key, which names it in StreamKey when set: the
+	// ID of a policy added by a change moves with the size of the change.
+	PolicyKey      string
 	OccurrenceDate shared.Date
 	// Reported is the day the claim was reported. The first episode opens on
 	// it, or on the next business day when the calendar closes on it. Zero
@@ -105,13 +108,17 @@ func (c Claim) Record() Record {
 
 // StreamKey labels the claim's own random streams in the later stages: its
 // policy, section and sequence, so the streams do not depend on the order
-// claims are registered in. A hand-built claim without a sequence uses its
-// ID.
+// claims are registered in. A policy added by a change goes by its PolicyKey.
+// A hand-built claim without a sequence uses its ID.
 func (c Claim) StreamKey() string {
 	if c.Seq == 0 {
 		return fmt.Sprint(c.ID)
 	}
-	return fmt.Sprintf("p%d-s%d-%d", c.PolicyID, c.Section, c.Seq)
+	pol := c.PolicyKey
+	if pol == "" {
+		pol = fmt.Sprint(c.PolicyID)
+	}
+	return fmt.Sprintf("p%s-s%d-%d", pol, c.Section, c.Seq)
 }
 
 // ReportDate is the day the claim was reported. Its first episode opens, with
@@ -288,7 +295,7 @@ func (s *ClaimSimulator) exposedFraction(pol policy.Policy) float64 {
 func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy) []Claim {
 	var claims []Claim
 	for _, pol := range book {
-		stream := src.Split(fmt.Sprintf("claims-policy-%d", pol.ID))
+		stream := src.Split("claims-policy-" + pol.StreamKey())
 		exposed := s.exposedFraction(pol)
 		for i, sec := range s.params.Sections {
 			sectionStream := stream.Split(sec.Name)
@@ -493,6 +500,7 @@ func (s *ClaimSimulator) simulateClaim(src, holiday shared.RandomSource, pol pol
 
 	return Claim{
 		PolicyID:       pol.ID,
+		PolicyKey:      pol.Key,
 		OccurrenceDate: occurrence,
 		Reported:       report,
 		Episodes:       []Episode{{Open: open, Close: closeDate, Ultimate: ultimate, Nil: isNil}},

@@ -236,18 +236,18 @@ func TestSimulateIsDeterministic(t *testing.T) {
 func TestProjectedSizeMatchesTheGrowthRule(t *testing.T) {
 	book := params() // growth 1.05
 	// Warm-up round(100/1.05)=95, then 100 + 105 + 110.25, before rounding.
-	if got, want := policy.ProjectedSize(book, 3, 100), 95+315.25; math.Abs(got-want) > 1e-9 {
+	if got, want := policy.ProjectedSize(book, 1998, 3, 100, nil), 95+315.25; math.Abs(got-want) > 1e-9 {
 		t.Fatalf("ProjectedSize = %v, want %v", got, want)
 	}
 	// A shrinking book floors at one policy a year, as Simulate does; its
 	// warm-up year is the first year with the shrink undone.
 	book.GrowthFactor = 0.5
-	if got, want := policy.ProjectedSize(book, 4, 2), 4.0+2+1+1+1; got != want {
+	if got, want := policy.ProjectedSize(book, 1998, 4, 2, nil), 4.0+2+1+1+1; got != want {
 		t.Fatalf("shrinking ProjectedSize = %v, want %v", got, want)
 	}
 	// An invalid growth factor, seen before validation, takes nothing off.
 	book.GrowthFactor = 0
-	if got := policy.ProjectedSize(book, 1, 10); got != 20 {
+	if got := policy.ProjectedSize(book, 1998, 1, 10, nil); got != 20 {
 		t.Fatalf("zero-growth ProjectedSize = %v, want 20", got)
 	}
 }
@@ -258,7 +258,7 @@ func TestProjectedSizeMatchesTheSimulatedBookWithoutNoise(t *testing.T) {
 	book := params()
 	book.SizeVolatility = 0
 	got := len(policy.NewBookSimulator(book, pricingParams()).Simulate(random.NewSource(3), 1998, 8, 400))
-	if want := policy.ProjectedSize(book, 8, 400); math.Abs(float64(got)-want) > 8 {
+	if want := policy.ProjectedSize(book, 1998, 8, 400, nil); math.Abs(float64(got)-want) > 8 {
 		t.Fatalf("simulated %d policies, projection %v", got, want)
 	}
 }
@@ -505,13 +505,73 @@ func variance(xs []float64) float64 {
 func TestProjectedSizeCountsVehicles(t *testing.T) {
 	plain := params()
 	p := withFleets(plain, 3, 0.8, 0.5, 0.4)
-	want := policy.ProjectedSize(plain, 3, 100) * p.Fleet.ExpectedSize()
-	if got := policy.ProjectedSize(p, 3, 100); math.Abs(got-want) > 1e-9 {
+	want := policy.ProjectedSize(plain, 1998, 3, 100, nil) * p.Fleet.ExpectedSize()
+	if got := policy.ProjectedSize(p, 1998, 3, 100, nil); math.Abs(got-want) > 1e-9 {
 		t.Fatalf("ProjectedSize = %v, want %v", got, want)
 	}
 	p.SizeVolatility = 0
 	got := len(policy.NewBookSimulator(p, pricingParams()).Simulate(random.NewSource(3), 1998, 8, 2000))
-	if projected := policy.ProjectedSize(p, 8, 2000); math.Abs(float64(got)/projected-1) > 0.05 {
+	if projected := policy.ProjectedSize(p, 1998, 8, 2000, nil); math.Abs(float64(got)/projected-1) > 0.05 {
 		t.Fatalf("simulated %d vehicles, projection %v", got, projected)
+	}
+}
+
+// written builds a schedule of the policies written from dated factors.
+func written(t *testing.T, points ...shared.SchedulePoint) *shared.Schedule {
+	t.Helper()
+	s, err := shared.NewSchedule(points)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Added policies start in proportion to the increase on each day, take their
+// year's sum insured drift and price, and no usual policy moves.
+func TestAddedPoliciesFollowTheIncrease(t *testing.T) {
+	prm := params()
+	// Up from 1 on 1 July 1999 to 3 on the last day of it, and back at 1 after.
+	s := written(t,
+		shared.SchedulePoint{Date: shared.NewDate(1999, time.June, 30), Factor: 1},
+		shared.SchedulePoint{Date: shared.NewDate(1999, time.July, 1), Factor: 1},
+		shared.SchedulePoint{Date: shared.NewDate(1999, time.December, 31), Factor: 3},
+		shared.SchedulePoint{Date: shared.NewDate(2000, time.January, 1), Factor: 1},
+	)
+	usual := policy.NewBookSimulator(prm, pricingParams()).Simulate(random.NewSource(1), 1998, 3, 4000)
+	book := policy.NewBookSimulator(prm, pricingParams()).WithSchedule(s).Simulate(random.NewSource(1), 1998, 3, 4000)
+	if !reflect.DeepEqual(book[:len(usual)], usual) {
+		t.Fatal("the usual policies moved")
+	}
+	added := book[len(usual):]
+	// The mean increase over 1999 is 1 for half the year.
+	if got, want := float64(len(added)), float64(countByStartYear(usual)[1999])*184/365; math.Abs(got-want) > 1 {
+		t.Errorf("%v added policies, want %v", got, want)
+	}
+	late := 0
+	for _, p := range added {
+		if p.CoverStart.Before(shared.NewDate(1999, time.July, 2)) || p.CoverStart.Year() != 1999 {
+			t.Fatalf("added policy %s starts %s, when nothing is added", p.Key, p.CoverStart)
+		}
+		if !p.CoverStart.Before(shared.NewDate(1999, time.October, 1)) {
+			late++
+		}
+		if f := priceFactor(p, prm, pricingParams()); math.Abs(f*pricingParams().TargetLossRatio-1) > 1e-3 {
+			t.Fatalf("added policy %s is priced at %v times its expected loss", p.Key, f)
+		}
+	}
+	// On a straight ramp three quarters of the increase is in its second half.
+	if share := float64(late) / float64(len(added)); math.Abs(share-0.75) > 0.04 {
+		t.Errorf("%.3f of the added policies start in the ramp's second half, want about 0.75", share)
+	}
+}
+
+func TestProjectedSizeWithASchedule(t *testing.T) {
+	double := written(t,
+		shared.SchedulePoint{Date: shared.NewDate(1998, time.December, 31), Factor: 1},
+		shared.SchedulePoint{Date: shared.NewDate(1999, time.January, 1), Factor: 2},
+	)
+	// Growth compounds on the unchanged size: 95 + 100 + 2 x (105 + 110.25).
+	if got, want := policy.ProjectedSize(params(), 1998, 3, 100, double), 95+100+2*215.25; math.Abs(got-want) > 1e-9 {
+		t.Errorf("ProjectedSize = %v, want %v", got, want)
 	}
 }

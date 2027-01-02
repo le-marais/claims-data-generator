@@ -80,6 +80,9 @@ func (l LineOfBusiness) validateChanges() error {
 		if !known {
 			return changeError(row, c, "unknown target: must be a claims section's name or %q", PoliciesTarget)
 		}
+		if c.Target == PoliciesTarget && l.Book.AnnualBinders {
+			return changeError(row, c, "not supported for a book with annual binders")
+		}
 		if !draws {
 			return changeError(row, c, "the section draws no claims, so the change would have no effect")
 		}

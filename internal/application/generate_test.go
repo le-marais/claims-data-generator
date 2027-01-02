@@ -88,9 +88,9 @@ func TestGenerateDatasetValidatesRequest(t *testing.T) {
 		{"change outside the period", func(r *application.GenerateRequest) {
 			r.LOB.ChangesOverTime = []lob.Change{{Target: "third_party_injury", Factor: 2, From: "1997-12"}}
 		}, "change 1 (third_party_injury): starts 1997-12, outside the period 1998-01 to 2000-12"},
-		{"change to policies written", func(r *application.GenerateRequest) {
-			r.LOB.ChangesOverTime = []lob.Change{{Target: lob.PoliciesTarget, Factor: 2, From: "1998-01"}}
-		}, "change 1 (policies): changes to policies written are not supported yet"},
+		{"policies change outside the period", func(r *application.GenerateRequest) {
+			r.LOB.ChangesOverTime = []lob.Change{{Target: lob.PoliciesTarget, Factor: 2, From: "2001-01"}}
+		}, "change 1 (policies): starts 2001-01, outside the period 1998-01 to 2000-12"},
 	}
 	for _, c := range cases {
 		req := request(t)
