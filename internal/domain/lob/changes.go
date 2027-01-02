@@ -16,9 +16,11 @@ const PoliciesTarget = "policies"
 const maxChangeMonths = 1200
 
 // Change moves the level of one claims section's frequency, or of the policies
-// written, to Factor over calendar time. It changes the true experience only,
-// never pricing, so the premium does not follow it. On an events section it
-// scales each policy's hit share and saturates at the probability cap of 1.
+// written, to Factor over calendar time. It never changes pricing. A change to a
+// claims section changes the true experience only, so premium does not follow
+// it; a change to the policies written adds or drops whole policies with their
+// premium, each priced as usual. On an events section a change scales each
+// policy's hit share and saturates at the probability cap of 1.
 type Change struct {
 	// Target is a claims section's name, or PoliciesTarget.
 	Target string

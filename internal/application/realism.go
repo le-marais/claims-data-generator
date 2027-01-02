@@ -205,10 +205,6 @@ func SectionComparison(ds Dataset, p shared.Period, sections []int) (triangle.Co
 // skips transactions of claims it is not given, so the full ledger can be
 // passed alongside.
 func sectionsOf(ds Dataset, sections []int) ([]policy.Policy, []claim.Claim) {
-	in := make(map[int]bool, len(sections))
-	for _, s := range sections {
-		in[s] = true
-	}
 	policies := make([]policy.Policy, len(ds.Policies))
 	for i, p := range ds.Policies {
 		p.Premium = 0
@@ -217,13 +213,18 @@ func sectionsOf(ds Dataset, sections []int) ([]policy.Policy, []claim.Claim) {
 		}
 		policies[i] = p
 	}
+	return policies, claimsOf(ds, sections)
+}
+
+// claimsOf is a dataset's claims on some sections of cover, in their order.
+func claimsOf(ds Dataset, sections []int) []claim.Claim {
 	var claims []claim.Claim
 	for _, c := range ds.Claims {
-		if in[c.Section] {
+		if slices.Contains(sections, c.Section) {
 			claims = append(claims, c)
 		}
 	}
-	return policies, claims
+	return claims
 }
 
 // Reference line IDs: the Schedule P lines a run can be checked against.

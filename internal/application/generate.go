@@ -53,9 +53,10 @@ func (r GenerateRequest) validate() error {
 // GenerateDataset runs the seven simulation stages. They simulate the whole
 // calendar years the period touches, and the run keeps the period's months:
 // the policies policy.WrittenFor keeps and the claims occurring in it. So when
-// two periods touch the same calendar years, the months they share are the same
-// in both, though claim and transaction IDs, numbered within the period, can
-// differ. A book with annual binders keeps everything: it writes policies, and
+// two periods touch the same calendar years and their changes over time fall on
+// the same dates (one dated by MonthsBeforeEnd moves with the period's end),
+// the months they share are the same in both, though claim and transaction IDs,
+// numbered within the period, can differ. A book with annual binders keeps everything: it writes policies, and
 // covers claims, after its last year on purpose.
 //
 // Each stage draws from its own labelled sub-stream of the given source, so

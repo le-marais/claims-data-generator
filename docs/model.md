@@ -13,7 +13,7 @@ The diagrams in this section are the model documentation. They show each stage's
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TD
-    yaml[/"line-of-business YAML<br/>book, pricing, claims, runoff,<br/>seasonal_holiday, business_days"/]
+    yaml[/"line-of-business YAML<br/>book, pricing, claims, runoff,<br/>seasonal_holiday, business_days,<br/>changes_over_time"/]
     seed(["seed"])
     subgraph sim["Simulation: seven stages, in order"]
         s1["1 - Policy book<br/>fleets, cover dates, sum insured, excess,<br/>risk factor, premium"]
@@ -35,6 +35,7 @@ flowchart TD
     trianglesCsv[("triangles.csv")]
     exposureCsv[("exposure.csv")]
     realism{{"optional realism check<br/>chosen sections against<br/>Schedule P bands"}}
+    projection{{"projected vs actual<br/>reserving methods at a valuation month,<br/>beside what the claims went on to cost"}}
     yaml --> sim
     seed --> sim
     s1 --> policiesCsv
@@ -45,6 +46,8 @@ flowchart TD
     grid --> trianglesCsv
     exposure --> exposureCsv
     grid -. "accident years" .-> realism
+    grid -. "accident years" .-> projection
+    policiesCsv -. "earned premium" .-> projection
 ```
 
 ### The period
@@ -472,7 +475,7 @@ The model deliberately trades some realism for a clean, reproducible engine. The
 - **Case adequacy bias decays on a fixed path.** Every claim's case closes the adequacy gap the same way, geometrically to parity at close, so case development is systematic and smooth; real case reserving also shifts with handlers, claim types and reserving reviews.
 - **Nil claims draw severity and probability independently of claim size**; real withdrawn or nil claims skew small.
 - **Business-day calendars are rule-based.** The `us`, `uk` and `za` calendars follow each market's standing holiday rules; one-off holidays and bank holidays moved in a particular year are not modelled, and every business day has the same capacity, so work rolled off a weekend lands on the Monday in full.
-- **Event clustering is one simple weather model.** An events section's claims cluster in book-wide events of a fixed length, starting uniformly through a fixed season, and every policy in force is equally exposed apart from its risk factor: there is no geography, so an event's footprint is a random share of the whole book, and the vehicles of one fleet are hit independently. Event counts are Poisson with no year-to-year correlation, and an event's size varies only through its hit draws. Every other section's occurrences are uniform within each cover period and independent across policies (the only other cross-policy link is the shared inflation path).
+- **Event clustering is one simple weather model.** An events section's claims cluster in book-wide events of a fixed length, starting uniformly through a fixed season, and every policy in force is equally exposed apart from its risk factor: there is no geography, so an event's footprint is a random share of the whole book, and the vehicles of one fleet are hit independently. Event counts are Poisson with no year-to-year correlation, and an event's size varies only through its hit draws. Every other section's occurrences are uniform within each cover period, unless the section has a change over time, and independent across policies (the only other cross-policy link is the shared inflation path).
 - **Only frequency and policies written change over time.** Severity, mix, case handling and pricing have no dated changes.
 - **Seasonality is the summer holiday and the weather season only.** The holiday window is fixed per hemisphere, and moves reports and payments only; case revisions keep their dates.
 - **Each year's book is an independent cohort** - no policy renews, so per-policy claim histories never correlate across years.

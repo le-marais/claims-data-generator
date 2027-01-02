@@ -90,27 +90,38 @@ function rowText(r) {
   return `${lowerFirst(changeTargetLabel(r.target))} ${factorText(r.factor)} from ${monthName(r.from)}${ramp}`;
 }
 
-// How the changes over time differ. Rows pair up when they are the same, then
-// when they differ only by a start that moved as far as the period's last
-// month did (toMoved months), then by target and start month, then by target
-// alone, so a changed or moved row reads as one change and not as one removed
-// and another added. A row that only moved with the period needs no sentence:
-// the period's change says it.
-function describeRows(before, after, toMoved) {
+// Pairs rows before and after on one target, one pass for each test of
+// sameness, and returns the pairs (a row after -> its row before) and the rows
+// before that are left.
+function pairRows(before, after, passes) {
   const unpaired = [...before];
-  const pairs = new Map(); // a row after -> its row before
-  const pairUp = (same) => {
+  const pairs = new Map();
+  for (const same of passes) {
     for (const row of after) {
       const i = pairs.has(row) ? -1 : unpaired.findIndex((b) => b.target === row.target && same(b, row));
       if (i >= 0) pairs.set(row, unpaired.splice(i, 1)[0]);
     }
-  };
+  }
+  return { pairs, unpaired };
+}
+
+// How the changes over time differ. Rows pair up when they are the same or
+// differ only by a start that moved as far as the period's last month did
+// (toMoved months), then by target and start month, then by target alone, so a
+// changed or moved row reads as one change and not as one removed and another
+// added. Identical rows pair first, unless taking the moved ones first leaves
+// fewer rows over, as when a repeating pattern moved by its own spacing. A row
+// that only moved with the period needs no sentence: the period's change says
+// it.
+function describeRows(before, after, toMoved) {
   const alike = (b, a) => b.factor === a.factor && b.over_months === a.over_months;
   const movedWithPeriod = (b, a) => alike(b, a) && monthsBetween(b.from, a.from) === toMoved;
-  pairUp((b, a) => alike(b, a) && b.from === a.from);
-  pairUp(movedWithPeriod);
-  pairUp((b, a) => b.from === a.from);
-  pairUp(() => true);
+  const identical = (b, a) => alike(b, a) && b.from === a.from;
+  const left = (passes) => pairRows(before, after, passes).unpaired.length;
+  const exact = [identical, movedWithPeriod];
+  const shifted = [movedWithPeriod, identical];
+  const { pairs, unpaired } = pairRows(before, after,
+    [...(left(shifted) < left(exact) ? shifted : exact), (b, a) => b.from === a.from, () => true]);
 
   const changes = [];
   for (const row of after) {

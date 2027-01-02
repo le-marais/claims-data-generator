@@ -120,11 +120,12 @@ func earnedByCover(ds Dataset, p shared.Period, sections int) [][]float64 {
 // valuation month, all but the premium: the section of that index, or the
 // whole book when it is negative.
 func reservingData(ds Dataset, section int, p shared.Period, valuation shared.Month) (reserving.Data, error) {
-	policies, claims := ds.Policies, ds.Claims
+	claims := ds.Claims
 	if section >= 0 {
-		policies, claims = sectionsOf(ds, []int{section})
+		claims = claimsOf(ds, []int{section})
 	}
-	grid, err := triangle.BuildMonthlyGrid(policies, claims, ds.Transactions, p.From, p.Months(), triangle.AccidentMonth)
+	// The accident basis does not read the policies, so they need no narrowing.
+	grid, err := triangle.BuildMonthlyGrid(ds.Policies, claims, ds.Transactions, p.From, p.Months(), triangle.AccidentMonth)
 	if err != nil {
 		return reserving.Data{}, err
 	}

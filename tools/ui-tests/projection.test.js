@@ -155,6 +155,21 @@ test("describeChanges leaves out a change that only moved with the period's end"
   ]) assert.deepEqual(describeChanges(before, after, fieldGroups), want, name);
 });
 
+test("describeChanges pairs a repeating pattern whether or not it moved with the period", () => {
+  const pattern = (...froms) => froms.map((from, i) =>
+    ({ ...growth, factor: i % 2 ? 1 : 1.5, from, over_months: 0 }));
+  const rows = (to, list) => run((r) => { r.to = to; r.params.changes_over_time = list; });
+  const before = rows("2026-12", pattern("2024-01", "2024-07", "2025-01", "2025-07"));
+  const later = "period Jan 2017 to Dec 2026 -> Jan 2017 to Dec 2027";
+  const earlier = "period Jan 2017 to Dec 2026 -> Jan 2017 to Dec 2025";
+  for (const [name, after, want] of [
+    ["moved forward by the pattern's spacing",
+      rows("2027-12", pattern("2025-01", "2025-07", "2026-01", "2026-07")), [later]],
+    ["moved back by it", rows("2025-12", pattern("2023-01", "2023-07", "2024-01", "2024-07")), [earlier]],
+    ["stayed put", rows("2027-12", pattern("2024-01", "2024-07", "2025-01", "2025-07")), [later]],
+  ]) assert.deepEqual(describeChanges(before, after, fieldGroups), want, name);
+});
+
 test("describeChanges lists six, then counts the rest", () => {
   const edits = [
     (r) => { r.params.name = "motor-personal"; },

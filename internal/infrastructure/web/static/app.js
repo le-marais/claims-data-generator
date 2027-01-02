@@ -963,6 +963,8 @@ function reserveTable(cover, last, caption) {
   return wrap;
 }
 
+const fmtWholeDollars = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "negative" });
+
 // Whole dollars by accident year: the amounts to date, and what each method
 // and the simulation bring them to.
 function accidentYearTable(cover, years) {
@@ -977,7 +979,7 @@ function accidentYearTable(cover, years) {
     ...cover.methods.map((m) => (m.unavailable ? null : m.ultimates)), cover.actual];
   const fill = (row, label, value) => {
     row.append(scoped("row", label));
-    for (const column of columns) row.insertCell().textContent = column ? fmtMoney.format(value(column)) : "n/a";
+    for (const column of columns) row.insertCell().textContent = column ? fmtWholeDollars.format(value(column)) : "n/a";
   };
   const body = table.createTBody();
   years.forEach((label, i) => fill(body.insertRow(), label, (column) => column[i]));
@@ -1035,7 +1037,7 @@ function partMonths(projection) {
   return number === 1 ? MONTH_NAMES[0] : `${MONTH_NAMES[0]}-${MONTH_NAMES[number - 1]}`;
 }
 
-const fmtTriangleCell = new Intl.NumberFormat("en-US", { ...oneDecimal, notation: "compact" });
+const fmtTriangleCell = new Intl.NumberFormat("en-US", { ...oneDecimal, notation: "compact", signDisplay: "negative" });
 
 // The cumulative triangle read at the valuation month of every year, with its
 // age-to-age factors beneath.
