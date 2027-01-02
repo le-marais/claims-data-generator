@@ -106,6 +106,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	default:
+		if strings.HasPrefix(args[0], "-") {
+			return runUI(args, stdout, stderr) // the page's flags, with no command
+		}
 		fmt.Fprint(stderr, usage)
 		return 2
 	}

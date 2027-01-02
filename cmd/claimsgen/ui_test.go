@@ -51,6 +51,7 @@ func TestUIOpensTheBrowser(t *testing.T) {
 		"no command, as when double-clicked": {nil, true, nil, "Close this window"},
 		"ui":                                 {[]string{"ui"}, true, nil, "http://127.0.0.1:"},
 		"ui without the browser":             {[]string{"ui", "--no-open"}, false, nil, "http://127.0.0.1:"},
+		"its flags with no command":          {[]string{"--no-open"}, false, nil, "http://127.0.0.1:"},
 		"no browser to open":                 {[]string{"ui"}, true, errors.New("none"), "Open that address in your browser"},
 	} {
 		t.Run(name, func(t *testing.T) {
