@@ -41,6 +41,25 @@ jobs:
         if: matrix.go == 'stable'
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
+  reproducible:
+    # The same seed and settings must give the same bytes on every platform a
+    # download is built for. The golden tests pin those bytes.
+    name: same output (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon, Windows on x86-64, and Linux on ARM; the test job
+        # covers Linux on x86-64.
+        os: [macos-latest, windows-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: golden tests
+        run: go test -run TestGolden ./internal/application
+
   lint:
     runs-on: ubuntu-latest
     steps:
