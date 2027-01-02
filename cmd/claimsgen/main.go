@@ -28,14 +28,16 @@ const usage = `usage: claimsgen <command> [flags]
 Commands:
   generate    generate policies.csv, claims.csv, transactions.csv,
               triangles.csv and exposure.csv
-  ui          serve the browser UI on localhost
+  ui          serve the browser UI on localhost, which also compares projected
+              reserves with the actual outcome
   check       optionally compare a configuration's claims development with US
               industry data (Schedule P); writes no files
 
 presets:
   motor-personal           illustrative US personal motor book (the default)
   motor-commercial         illustrative US commercial motor book of fleets
-  motor-injury-surge       demo: personal motor with an unpriced injury surge
+  motor-injury-surge       demo: personal motor with an unpriced injury surge;
+                           needs a period of at least 24 months
 
 Every claim runs to closure, so the output is fully developed unless you give
 --valuation-date.
@@ -45,7 +47,9 @@ for calendar years, so a period starting or ending mid-year has a part year.
 
 generate flags:
   --preset ID              embedded preset, from the list above
-  --config PATH            line of business YAML, instead of a preset
+  --config PATH            line of business YAML, instead of a preset. Its
+                           changes_over_time adds dated claims surges and
+                           exposure ramps
   --seed N                 master random seed (default 1)
   --out DIR                output directory (default ./output)
   --from YYYY-MM           first month of the run (default 2017-01)

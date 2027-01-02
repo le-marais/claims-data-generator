@@ -1,8 +1,8 @@
 # Injury surge demo preset. It exists to demonstrate why reserving
 # by peril beats reserving by size: an unpriced third-party injury frequency
-# surge, building through the run's second-to-last year and holding in the
-# last, makes a size-based chain ladder understate recent origins, while
-# reserving by peril separates the slow injury claims. It is
+# surge, building over the 12 months before the run's last 12 months and
+# holding to the end, makes a size-based chain ladder understate recent
+# origins, while reserving by peril separates the slow injury claims. It is
 # motor-personal with the changes marked "Demo:" below; everything else is
 # as in that preset (see motor-personal.yaml for how each parameter works).
 # The two third-party sections are still scored against Schedule P private
@@ -372,10 +372,10 @@ business_days:
   roll_reports: false
 
 # Demo: the unpriced surge. Third-party injury claim frequency rises from its
-# base to 2.5 times it through the run's second-to-last year and holds there in
-# the last, so the latest origin years are the ones a size-based chain ladder
-# understates. It is dated from the period's end, so it follows whatever period
-# is run, which must be at least 24 months. Pricing keeps the original 0.010,
-# hence unpriced.
+# base to 2.5 times it over the 12 months before the run's last 12 months and
+# holds there to the end, so the latest origin years are the ones a size-based
+# chain ladder understates. It is dated from the period's end, so it follows
+# whatever period is run, which must be at least 24 months. Pricing keeps the
+# original 0.010, hence unpriced.
 changes_over_time:
   - {target: third_party_injury, factor: 2.5, months_before_end: 24, over_months: 12}

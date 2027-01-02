@@ -131,6 +131,30 @@ test("describeChanges describes the changes over time", () => {
   ]) assert.deepEqual(describeChanges(before, after, fieldGroups), want, name);
 });
 
+test("describeChanges leaves out a change that only moved with the period's end", () => {
+  const early = { ...growth, factor: 2, from: "2024-01", over_months: 0 };
+  const late = { ...growth, factor: 1, from: "2025-01", over_months: 0 };
+  const rows = (to, ...list) => run((r) => { r.to = to; r.params.changes_over_time = list; });
+  const before = rows("2026-12", early, late);
+  const later = "period Jan 2017 to Dec 2026 -> Jan 2017 to Dec 2027";
+  const moved = (row, from) => ({ ...row, from });
+  for (const [name, after, want] of [
+    ["both moved with it, one onto the other's month",
+      rows("2027-12", moved(early, "2025-01"), moved(late, "2026-01")), [later]],
+    ["both moved back with it", rows("2025-12", moved(early, "2023-01"), moved(late, "2024-01")),
+      ["period Jan 2017 to Dec 2026 -> Jan 2017 to Dec 2025"]],
+    ["the earlier one also resized",
+      rows("2027-12", { ...early, factor: 3, from: "2025-01" }, moved(late, "2026-01")),
+      [later, "policies written x 2.0 -> x 3.0, from Jan 2024 -> Jan 2025"]],
+    ["the later one also resized",
+      rows("2027-12", moved(early, "2025-01"), { ...late, over_months: 6, from: "2026-01" }),
+      [later, "policies written from Jan 2025 -> Jan 2026, over 0 months -> 6 months"]],
+    ["one moved by another number of months",
+      rows("2027-12", moved(early, "2025-01"), moved(late, "2025-07")),
+      [later, "policies written from Jan 2025 -> Jul 2025"]],
+  ]) assert.deepEqual(describeChanges(before, after, fieldGroups), want, name);
+});
+
 test("describeChanges lists six, then counts the rest", () => {
   const edits = [
     (r) => { r.params.name = "motor-personal"; },

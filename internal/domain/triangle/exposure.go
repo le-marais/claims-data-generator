@@ -33,15 +33,17 @@ type MonthExposure struct {
 
 // ExposureByMonth returns the exposure of each of the origin months starting
 // at startMonth. Exposure falling outside that span is not counted. The book
-// writes a warm-up underwriting year before the run window, so on the accident
-// basis the first months carry a full book in force, and the last months are
-// full too, covered by the final underwriting year. On the underwriting basis
-// a policy's whole premium and whole term are written in full at its inception
-// month, while the claim occurrences scored against that exposure stop at the
-// run window's end, so the final twelve origin months are immature by
-// construction: incurred against premium there understates the eventual
-// ratio. Warm-up policies incept before the window and are not counted on
-// that basis.
+// writes a warm-up underwriting year before the first calendar year the period
+// touches, and a run keeps every policy that can cover the period's months, so
+// on the accident basis the first and last months carry a full book in force.
+// On the underwriting basis a policy's whole premium and whole term are
+// written in full at its inception month, while the claim occurrences scored
+// against that exposure stop at the period's last month, so the final twelve
+// origin months are immature by construction: incurred against premium there
+// understates the eventual ratio. Policies incepting before startMonth are not
+// counted on that basis. A book with annual binders keeps its claims to the
+// last cover expiry, so its underwriting months are not cut short in this way;
+// on the binder basis a policy is counted in January of its binder year.
 func ExposureByMonth(policies []policy.Policy, startMonth shared.Month, months int, basis OriginBasis) []MonthExposure {
 	out := make([]MonthExposure, months)
 	sections := 0

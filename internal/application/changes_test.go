@@ -196,6 +196,59 @@ func TestLoweringPoliciesKeepsTheRestAsTheyWere(t *testing.T) {
 	}
 }
 
+// A ramp from below 1.0 to above it drops usual policies and adds new ones in
+// one year, and the usual policies kept are as they were.
+func TestPoliciesRampAcrossOneDropsAndAdds(t *testing.T) {
+	half := lob.Change{Factor: 0.5, From: "1999-01"}
+	// From 0.5 on 30 June to 1.5 on 31 December, passing 1.0 about 1 October.
+	across := lob.Change{Factor: 1.5, From: "1999-07", OverMonths: 6}
+	crossing := shared.NewDate(1999, 10, 1)
+	for _, b := range policiesBooks {
+		t.Run(b.name, func(t *testing.T) {
+			usual := policiesRun(t, b.preset, b.size)
+			changed := policiesRun(t, b.preset, b.size, half, across)
+			byID := map[int]policy.Policy{}
+			for _, p := range usual.Policies {
+				byID[p.ID] = p
+			}
+			usualLives, lives := livesByPolicy(usual), livesByPolicy(changed)
+			kept := map[int]bool{}
+			added := 0
+			for _, p := range changed.Policies {
+				if p.Key != "" {
+					if p.CoverStart.Year() == 1999 {
+						added++
+						if p.CoverStart.Before(crossing.AddDays(-1)) {
+							t.Fatalf("added policy %s starts %s, when the level is below 1.0", p.Key, p.CoverStart)
+						}
+					}
+					continue
+				}
+				kept[p.ID] = true
+				if !reflect.DeepEqual(p, byID[p.ID]) {
+					t.Fatalf("policy %d = %+v, want %+v", p.ID, p, byID[p.ID])
+				}
+				if !reflect.DeepEqual(lives[p.ID], usualLives[p.ID]) {
+					t.Fatalf("the claims of policy %d moved", p.ID)
+				}
+			}
+			dropped := 0
+			for _, p := range usual.Policies {
+				if kept[p.ID] || p.CoverStart.Year() != 1999 {
+					continue
+				}
+				dropped++
+				if p.CoverStart.After(crossing.AddDays(1)) {
+					t.Fatalf("policy %d, starting %s, was dropped when the level is above 1.0", p.ID, p.CoverStart)
+				}
+			}
+			if dropped == 0 || added == 0 {
+				t.Errorf("1999 drops %d usual policies and adds %d, want both", dropped, added)
+			}
+		})
+	}
+}
+
 func TestPoliciesStepSetsTheYearsCount(t *testing.T) {
 	step := func(factor float64) lob.Change { return lob.Change{Factor: factor, From: "2000-01"} }
 	for _, b := range []struct {

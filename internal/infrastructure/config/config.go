@@ -298,7 +298,7 @@ var presetInfos = []PresetInfo{
 	{
 		ID:      "motor-injury-surge",
 		Name:    "Injury surge demo",
-		Summary: "The personal motor book with a surge in third-party injury claims that premium does not allow for. It shows why reserving by peril beats reserving by size. The surge builds through the second-to-last year of the run and holds in the last, so run at least 24 months.",
+		Summary: "The personal motor book with a surge in third-party injury claims that premium does not allow for. It shows why reserving by peril beats reserving by size. The surge builds over the 12 months before the run's last 12 months and holds to the end, so run at least 24 months.",
 		Market:  usMarket,
 		Basis:   "A scenario, not a typical book. Claims inflation, pricing inflation and the summer holiday are off, weather falls all year, and own damage, property damage and weather settle more slowly than in the personal motor preset.",
 	},

@@ -46,7 +46,8 @@ function describeChanges(before, after, fieldGroups) {
   compare("period", String, period(before), period(after));
   compare("initial book size", number, before.initial_book_size, after.initial_book_size);
   compare("origin basis", (v) => BASIS_LABELS[v], before.origin_basis, after.origin_basis);
-  changes.push(...describeRows(before.params.changes_over_time ?? [], after.params.changes_over_time ?? []));
+  changes.push(...describeRows(before.params.changes_over_time ?? [], after.params.changes_over_time ?? [],
+    monthsBetween(before.to, after.to)));
   for (const group of fieldGroups) {
     for (const [was, is, name] of groupOwners(before.params, after.params, group)) {
       for (const field of group.fields) {
@@ -90,9 +91,12 @@ function rowText(r) {
 }
 
 // How the changes over time differ. Rows pair up when they are the same, then
-// by target and start month, then by target alone, so a changed or moved row
-// reads as one change and not as one removed and another added.
-function describeRows(before, after) {
+// when they differ only by a start that moved as far as the period's last
+// month did (toMoved months), then by target and start month, then by target
+// alone, so a changed or moved row reads as one change and not as one removed
+// and another added. A row that only moved with the period needs no sentence:
+// the period's change says it.
+function describeRows(before, after, toMoved) {
   const unpaired = [...before];
   const pairs = new Map(); // a row after -> its row before
   const pairUp = (same) => {
@@ -101,7 +105,10 @@ function describeRows(before, after) {
       if (i >= 0) pairs.set(row, unpaired.splice(i, 1)[0]);
     }
   };
-  pairUp((b, a) => b.from === a.from && b.factor === a.factor && b.over_months === a.over_months);
+  const alike = (b, a) => b.factor === a.factor && b.over_months === a.over_months;
+  const movedWithPeriod = (b, a) => alike(b, a) && monthsBetween(b.from, a.from) === toMoved;
+  pairUp((b, a) => alike(b, a) && b.from === a.from);
+  pairUp(movedWithPeriod);
   pairUp((b, a) => b.from === a.from);
   pairUp(() => true);
 
@@ -112,6 +119,7 @@ function describeRows(before, after) {
       changes.push(`added ${rowText(row)}`);
       continue;
     }
+    if (movedWithPeriod(was, row)) continue;
     const parts = [];
     if (was.factor !== row.factor) parts.push(`${factorText(was.factor)} -> ${factorText(row.factor)}`);
     if (was.from !== row.from) parts.push(`from ${monthName(was.from)} -> ${monthName(row.from)}`);
