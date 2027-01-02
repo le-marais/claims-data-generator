@@ -39,6 +39,8 @@ type LOBParams struct {
 
 	SeasonalHoliday SeasonalHolidayParams `yaml:"seasonal_holiday" json:"seasonal_holiday"`
 	BusinessDays    BusinessDayParams     `yaml:"business_days" json:"business_days"`
+	// ChangesOverTime is a list of changes, not form fields.
+	ChangesOverTime []Change `yaml:"changes_over_time,omitempty" json:"changes_over_time"`
 }
 
 // BookParams mirrors lob.BookParams for YAML/JSON.
@@ -126,17 +128,18 @@ type SectionParams struct {
 	Recoveries    bool             `yaml:"recoveries" json:"recoveries"`
 	NoSubrogation bool             `yaml:"no_subrogation" json:"no_subrogation"`
 	Events        EventParams      `yaml:"events" json:"events"`
-	// FrequencyChanges is YAML-only: a list of dated points, not form fields.
-	FrequencyChanges []FrequencyChange `yaml:"frequency_changes,omitempty" json:"frequency_changes,omitempty"`
 	// CaseAdequacyMean overrides the runoff case adequacy mean for the section;
 	// 0 uses the runoff value.
 	CaseAdequacyMean float64 `yaml:"case_adequacy_mean,omitempty" json:"case_adequacy_mean"`
 }
 
-// FrequencyChange mirrors lob.FrequencyChange for YAML/JSON.
-type FrequencyChange struct {
-	Date   string  `yaml:"date" json:"date"`
-	Factor float64 `yaml:"factor" json:"factor"`
+// Change mirrors lob.Change for YAML/JSON.
+type Change struct {
+	Target          string  `yaml:"target" json:"target"`
+	Factor          float64 `yaml:"factor" json:"factor"`
+	From            string  `yaml:"from,omitempty" json:"from"`
+	MonthsBeforeEnd float64 `yaml:"months_before_end,omitempty" json:"months_before_end"`
+	OverMonths      float64 `yaml:"over_months,omitempty" json:"over_months"`
 }
 
 // EventParams mirrors lob.EventParams for YAML/JSON.
@@ -295,7 +298,7 @@ var presetInfos = []PresetInfo{
 	{
 		ID:      "motor-injury-surge",
 		Name:    "Injury surge demo",
-		Summary: "The personal motor book with a surge in third-party injury claims that premium does not allow for. It shows why reserving by peril beats reserving by size. The surge builds through 2006, so keep 2006 and 2007 in the run.",
+		Summary: "The personal motor book with a surge in third-party injury claims that premium does not allow for. It shows why reserving by peril beats reserving by size. The surge builds through the second-to-last year of the run and holds in the last, so run at least 24 months.",
 		Market:  usMarket,
 		Basis:   "A scenario, not a typical book. Claims inflation, pricing inflation and the summer holiday are off, weather falls all year, and own damage, property damage and weather settle more slowly than in the personal motor preset.",
 	},
@@ -377,12 +380,7 @@ func (d LOBParams) ToDomain() lob.LineOfBusiness {
 	}
 	sections := make([]lob.SectionParams, len(d.Claims.Sections))
 	for i, sec := range d.Claims.Sections {
-		var changes []lob.FrequencyChange
-		for _, c := range sec.FrequencyChanges {
-			changes = append(changes, lob.FrequencyChange{Date: c.Date, Factor: c.Factor})
-		}
 		sections[i] = lob.SectionParams{
-			FrequencyChanges: changes,
 			CaseAdequacyMean: sec.CaseAdequacyMean,
 			Name:             sec.Name,
 			BaseFrequency:    sec.BaseFrequency,
@@ -416,7 +414,18 @@ func (d LOBParams) ToDomain() lob.LineOfBusiness {
 			},
 		}
 	}
+	var changes []lob.Change
+	for _, c := range d.ChangesOverTime {
+		changes = append(changes, lob.Change{
+			Target:          c.Target,
+			Factor:          c.Factor,
+			From:            c.From,
+			MonthsBeforeEnd: c.MonthsBeforeEnd,
+			OverMonths:      c.OverMonths,
+		})
+	}
 	return lob.LineOfBusiness{
+		ChangesOverTime:  changes,
 		Name:             d.Name,
 		PremiumReporting: lob.PremiumReportingParams(d.PremiumReporting),
 		Book: lob.BookParams{

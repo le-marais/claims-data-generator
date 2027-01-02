@@ -162,17 +162,28 @@ type ClaimSimulator struct {
 	calendar     calendar.Calendar
 	rollReports  bool
 	events       EventSet
-	schedules    []*FrequencySchedule // per section; nil entry means no schedule
+	schedules    []*shared.Schedule // per section; nil entry means no change
 }
 
 // NewClaimSimulator builds a claim simulator from the claim parameters.
 func NewClaimSimulator(p lob.ClaimParams) *ClaimSimulator {
-	schedules := make([]*FrequencySchedule, len(p.Sections))
-	for i, sec := range p.Sections {
-		// An invalid schedule is rejected by lob validation; here it is off.
-		schedules[i], _ = NewFrequencySchedule(sec.FrequencyChanges)
+	return &ClaimSimulator{params: p}
+}
+
+// WithSchedules sets the daily multiplier on each section's occurrence
+// frequency, by section index; a nil or missing entry is no change. The
+// default is no change anywhere.
+func (s *ClaimSimulator) WithSchedules(sections []*shared.Schedule) *ClaimSimulator {
+	s.schedules = sections
+	return s
+}
+
+// schedule is section i's daily multiplier, nil when it has none.
+func (s *ClaimSimulator) schedule(i int) *shared.Schedule {
+	if i < len(s.schedules) {
+		return s.schedules[i]
 	}
-	return &ClaimSimulator{params: p, schedules: schedules}
+	return nil
 }
 
 // WithInflation sets the occurrence-date inflation index. The zero-value
@@ -291,7 +302,7 @@ func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy)
 			} else {
 				first, days := s.occurrenceSpan(pol)
 				mean := sec.BaseFrequency * pol.RiskFactor * exposed
-				weights := s.schedules[i]
+				weights := s.schedule(i)
 				if weights != nil {
 					coverDays := shared.DaysBetween(pol.CoverStart, pol.CoverEnd) + 1
 					mean = sec.BaseFrequency * pol.RiskFactor * weights.Sum(first, days) / float64(coverDays)
@@ -343,8 +354,8 @@ func OccurringIn(claims []Claim, p shared.Period) []Claim {
 type span struct {
 	first shared.Date
 	days  int
-	// weights skews the occurrence day by a frequency schedule; nil is uniform.
-	weights *FrequencySchedule
+	// weights skews the occurrence day by the section's schedule; nil is uniform.
+	weights *shared.Schedule
 }
 
 // eventLosses draws which of the section's events hit the policy, in event
@@ -378,7 +389,7 @@ func (s *ClaimSimulator) eventLosses(src shared.RandomSource, pol policy.Policy,
 			continue
 		}
 		p := math.Min(1, sec.Events.HitShare*pol.RiskFactor*float64(overlap)/float64(e.Days))
-		weights := s.schedules[section]
+		weights := s.schedule(section)
 		if weights != nil {
 			// Saturates at the cap: doubling the factor need not double hits
 			// near p = 1. The draw is taken even when p is 0.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/lob"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
@@ -84,6 +85,12 @@ func TestGenerateDatasetValidatesRequest(t *testing.T) {
 		{"period", func(r *application.GenerateRequest) { r.Period = shared.CalendarYears(1998, 0) }, "period"},
 		{"book size", func(r *application.GenerateRequest) { r.InitialBookSize = 0 }, "initial book size"},
 		{"lob", func(r *application.GenerateRequest) { r.LOB.Book.Spread = -1 }, "book.spread"},
+		{"change outside the period", func(r *application.GenerateRequest) {
+			r.LOB.ChangesOverTime = []lob.Change{{Target: "third_party_injury", Factor: 2, From: "1997-12"}}
+		}, "change 1 (third_party_injury): starts 1997-12, outside the period 1998-01 to 2000-12"},
+		{"change to policies written", func(r *application.GenerateRequest) {
+			r.LOB.ChangesOverTime = []lob.Change{{Target: lob.PoliciesTarget, Factor: 2, From: "1998-01"}}
+		}, "change 1 (policies): changes to policies written are not supported yet"},
 	}
 	for _, c := range cases {
 		req := request(t)

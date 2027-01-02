@@ -72,6 +72,15 @@ func GenerateDataset(ctx context.Context, src shared.RandomSource, req GenerateR
 	if err := ctx.Err(); err != nil {
 		return Dataset{}, err
 	}
+	schedules, err := req.LOB.Schedules(req.Period)
+	if err != nil {
+		return Dataset{}, err
+	}
+	for i, c := range req.LOB.ChangesOverTime {
+		if c.Target == lob.PoliciesTarget {
+			return Dataset{}, fmt.Errorf("change %d (%s): changes to policies written are not supported yet", i+1, c.Target)
+		}
+	}
 	cal, err := calendar.Lookup(req.LOB.BusinessDays.Calendar)
 	if err != nil {
 		return Dataset{}, fmt.Errorf("business_days.calendar: %w", err)
@@ -105,6 +114,7 @@ func GenerateDataset(ctx context.Context, src shared.RandomSource, req GenerateR
 	claims := claim.NewClaimSimulator(req.LOB.Claims).
 		WithInflation(inflation).
 		WithEvents(events).
+		WithSchedules(schedules.Sections).
 		WithWindow(startYear, horizon).
 		WithPaymentDelay(delay).
 		WithSeasonalHoliday(req.LOB.SeasonalHoliday).

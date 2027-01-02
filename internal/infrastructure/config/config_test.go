@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -382,22 +381,21 @@ func TestToDomainMapsEveryField(t *testing.T) {
 	}
 }
 
-// A frequency schedule shapes occurrence only: pricing, and so the premium,
-// is identical with and without it.
-func TestFrequencyChangesDoNotChangePricing(t *testing.T) {
+// A change over time alters the true experience only: pricing, and so the
+// premium, is identical with and without it.
+func TestChangesOverTimeDoNotChangePricing(t *testing.T) {
 	params, err := PresetParams("motor-personal")
 	if err != nil {
 		t.Fatal(err)
 	}
 	plain := params.ToDomain()
-	params.Claims.Sections = slices.Clone(params.Claims.Sections)
-	params.Claims.Sections[0].FrequencyChanges = []FrequencyChange{{Date: "2000-01-01", Factor: 2}}
+	params.ChangesOverTime = []Change{{Target: "own_damage", Factor: 2, From: "2000-01"}}
 	scheduled := params.ToDomain()
-	if len(scheduled.Claims.Sections[0].FrequencyChanges) != 1 {
-		t.Fatal("the schedule did not reach the domain section")
+	if len(scheduled.ChangesOverTime) != 1 {
+		t.Fatal("the change did not reach the domain")
 	}
 	if !reflect.DeepEqual(plain.Pricing, scheduled.Pricing) {
-		t.Fatal("pricing params changed with the schedule")
+		t.Fatal("pricing params changed with the change")
 	}
 	if a, b := plain.Pricing.ExpectedPolicyLoss(20000, 300, 1, 1, 1),
 		scheduled.Pricing.ExpectedPolicyLoss(20000, 300, 1, 1, 1); a != b || a <= 0 {

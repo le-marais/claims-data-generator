@@ -1,7 +1,8 @@
 # Injury surge demo preset. It exists to demonstrate why reserving
 # by peril beats reserving by size: an unpriced third-party injury frequency
-# surge in the last year makes a size-based chain ladder understate recent
-# origins, while reserving by peril separates the slow injury claims. It is
+# surge, building through the run's second-to-last year and holding in the
+# last, makes a size-based chain ladder understate recent origins, while
+# reserving by peril separates the slow injury claims. It is
 # motor-personal with the changes marked "Demo:" below; everything else is
 # as in that preset (see motor-personal.yaml for how each parameter works).
 # The two third-party sections are still scored against Schedule P private
@@ -219,14 +220,9 @@ claims:
       # Demo: the slow peril. Reported late (median 40 days, sigma 1.4) and
       # settled in about 600 days. Its opening case is about 67% of cost
       # (case_adequacy_mean 1.5, the true cost over the opening case), as in
-      # motor-personal. The frequency change is an unpriced surge: 1.0 through 2006-01-01,
-      # rising to 2.5 by 2006-12-31, so the last origin year is the one
-      # a size-based chain ladder understates (claimsgen 2006 is shown as
-      # 2025 in the app). Pricing keeps the original 0.010, hence unpriced.
+      # motor-personal. Its frequency surges during the run (changes_over_time,
+      # at the end of the file).
       case_adequacy_mean: 1.5
-      frequency_changes:
-        - {date: 2006-01-01, factor: 1.0}
-        - {date: 2006-12-31, factor: 2.5}
       report_lag: {median: 40, sigma: 1.4}
       close_lag:
         shape: 2.0
@@ -374,3 +370,12 @@ seasonal_holiday:
 business_days:
   calendar: us
   roll_reports: false
+
+# Demo: the unpriced surge. Third-party injury claim frequency rises from its
+# base to 2.5 times it through the run's second-to-last year and holds there in
+# the last, so the latest origin years are the ones a size-based chain ladder
+# understates. It is dated from the period's end, so it follows whatever period
+# is run, which must be at least 24 months. Pricing keeps the original 0.010,
+# hence unpriced.
+changes_over_time:
+  - {target: third_party_injury, factor: 2.5, months_before_end: 24, over_months: 12}
