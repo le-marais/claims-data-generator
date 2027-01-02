@@ -14,9 +14,9 @@ Reserving actuaries and researchers in the wider actuarial community.
 
 ## What it does
 
-One run simulates a class of business and writes five linked CSVs:
+One run simulates a class of business over a chosen period of months, January 2017 to December 2026 unless told otherwise, and writes five linked CSVs:
 
-- `policies.csv` - the book of policies per calendar year, with sum insured, excess, risk factor and premium
+- `policies.csv` - the book of policies, with sum insured, excess, risk factor and premium
 - `claims.csv` - claim events with occurrence, report and close dates and an initial case estimate
 - `transactions.csv` - each claim's case estimate movements, payments and recoveries over its lifetime
 - `triangles.csv` - monthly development triangles: paid, paid net of recoveries, incurred and reported claim counts
@@ -26,9 +26,11 @@ Claim events are driven by exposure and policy details, report and settlement la
 
 Every claim runs to closure, and a run can be cut at a valuation date to what an insurer would have known then, so reserves set on the extract can be tested against the true outcome. The same seed and parameters always produce byte-identical output.
 
+Claim frequency by section and the number of policies written can be changed over time, such as a claims surge or a growing book. Claims changes are unpriced. The browser page then shows what paid and incurred chain ladder and Cape Cod would have reserved against what the claims went on to cost, beside the previous run, so a change can be tuned until it has the wanted effect.
+
 The engine is parameterized per line of business. Personal motor and commercial motor ship as embedded presets, with a demo of an injury claims surge; a new class is a YAML file. The presets are illustrative whole books, not industry averages. Their liability sections are calibrated to develop like the matching CAS Schedule P auto line; their frequencies, severities and physical damage are judgement, and each preset says so.
 
-It runs as a CLI (`claimsgen generate`) or as a local browser UI (`claimsgen ui`) that also describes each preset and shows summary stats, triangles and distributions. An optional realism check compares a run's development and loss ratio with Schedule P companies, on the reference and sections the user chooses.
+It runs as a CLI (`claimsgen generate`) or as a local browser UI (`claimsgen ui`) that also describes each preset and shows summary stats, triangles, distributions and projected vs actual. An optional realism check compares a run's development and loss ratio with Schedule P companies, on the reference and sections the user chooses.
 
 ## Differentiators
 
