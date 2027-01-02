@@ -93,7 +93,12 @@ test("describeChanges names each setting that differs", () => {
       r.params.claims.sections[1].severity.median = 6000;
     }), ["growth factor 1.03 -> 1.1", "sum insured median 20,000 -> 21,500.5",
       "third party injury severity body median (claims) 5,000 -> 6,000"]],
-    ["excess choices", run(), run((r) => { r.params.book.excess_choices[0].value = 100; }), ["excess choices"]],
+    ["excess choices", run(), run((r) => { r.params.book.excess_choices[0].value = 100; }),
+      ["excess choices 0 (weight 1) -> 100 (weight 1)"]],
+    ["an excess added", run(), run((r) => { r.params.book.excess_choices.push({ value: 1000, weight: 0.5 }); }),
+      ["excess choices 0 (weight 1) -> 0 (weight 1), 1,000 (weight 0.5)"]],
+    ["no excess choices left", run(), run((r) => { r.params.book.excess_choices = []; }),
+      ["excess choices 0 (weight 1) -> none"]],
     ["sections in another order", run(), run((r) => { r.params.claims.sections.reverse(); }), []],
     ["another kind of severity", run(), run((r) => { r.params.claims.sections[0].severity.kind = "lognormal_pareto"; }),
       ["weather severity median (claims) 900 -> none", "weather severity body median (claims) none -> 900"]],

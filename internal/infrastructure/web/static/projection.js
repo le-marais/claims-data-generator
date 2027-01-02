@@ -38,6 +38,8 @@ function describeChanges(before, after, fieldGroups) {
   };
   const number = (v) => (v === undefined ? "none" : settingFormat.format(v));
   const period = (r) => `${monthName(r.from)} to ${monthName(r.to)}`;
+  const excesses = (r) => r.params.book.excess_choices
+    .map((c) => `${number(c.value)} (weight ${number(c.weight)})`).join(", ") || "none";
 
   compare("preset", String, before.params.name, after.params.name);
   compare("seed", String, before.seed, after.seed);
@@ -54,8 +56,7 @@ function describeChanges(before, after, fieldGroups) {
       }
     }
   }
-  const excesses = (r) => JSON.stringify(r.params.book.excess_choices);
-  if (excesses(before) !== excesses(after)) changes.push("excess choices");
+  compare("excess choices", String, excesses(before), excesses(after));
 
   const rest = changes.length - MAX_CHANGES_LISTED;
   return rest > 0 ? [...changes.slice(0, MAX_CHANGES_LISTED), `and ${rest} more`] : changes;

@@ -791,9 +791,11 @@ let projectionBasis = "paid"; // the triangle on screen
 let valuing = null; // AbortController of the newest choice of month
 
 // A new run replaces the tables, at its last month to begin with. The controls
-// keep the month and cover chosen before if the run still has them.
+// keep the cover chosen before if the run still has it, and the month too,
+// unless that was the previous run's last month.
 function resetProjection(valuation) {
   projectionMonth = valuation;
+  if ($("#projection-month").value === lastRun?.to) $("#projection-month").value = "";
   refillSelect($("#projection-month"),
     monthList(shownRun.from, shownRun.to).map((month) => new Option(monthName(month), month)), valuation);
   refillSelect($("#projection-cover"),
@@ -908,12 +910,14 @@ function spanning(columns, text, tip) {
 }
 
 // An empty table in a box that scrolls sideways when the window is narrow.
-function projectionTable(caption) {
+// groups holds the columns in each of its column groups.
+function projectionTable(caption, groups) {
   const wrap = document.createElement("div");
   wrap.className = "triangle-wrap";
   const table = document.createElement("table");
   table.className = "data-table projection-table";
   table.createCaption().textContent = caption;
+  for (const span of groups) table.appendChild(document.createElement("colgroup")).span = span;
   wrap.append(table);
   return { wrap, table };
 }
@@ -921,7 +925,7 @@ function projectionTable(caption) {
 // Each method's reserve against the actual. Differences are reserve less
 // actual throughout, so a negative one is a reserve that falls short.
 function reserveTable(cover, last, caption) {
-  const { wrap, table } = projectionTable(caption);
+  const { wrap, table } = projectionTable(caption, [1, 1, 1, 2, 1]);
   table.createTHead().insertRow().append(
     scoped("col", "Method"),
     scoped("col", "Reserve", "The method's ultimate less gross paid to date."),
@@ -962,7 +966,7 @@ function reserveTable(cover, last, caption) {
 // Whole dollars by accident year: the amounts to date, and what each method
 // and the simulation bring them to.
 function accidentYearTable(cover, years) {
-  const { wrap, table } = projectionTable("Gross of recoveries, in dollars");
+  const { wrap, table } = projectionTable("Gross of recoveries, in dollars", [1, 2, cover.methods.length + 1]);
   const head = table.createTHead();
   const year = scoped("col", "Accident year");
   year.rowSpan = 2;
@@ -1031,12 +1035,15 @@ function partMonths(projection) {
   return number === 1 ? MONTH_NAMES[0] : `${MONTH_NAMES[0]}-${MONTH_NAMES[number - 1]}`;
 }
 
+const fmtTriangleCell = new Intl.NumberFormat("en-US", { ...oneDecimal, notation: "compact" });
+
 // The cumulative triangle read at the valuation month of every year, with its
 // age-to-age factors beneath.
 function developmentTable(cover, projection) {
   const { ages, years } = projection;
   const { wrap, table } = projectionTable(
-    `Cumulative ${projectionBasis}, gross of recoveries, valued at ${monthName(projection.valuation)}`);
+    `Cumulative ${projectionBasis}, gross of recoveries, valued at ${monthName(projection.valuation)}`,
+    [1, ages.length]);
   const head = table.createTHead();
   const year = scoped("col", "Accident year");
   year.rowSpan = 2;
@@ -1049,7 +1056,7 @@ function developmentTable(cover, projection) {
     for (const k of ages.keys()) {
       const td = row.insertCell();
       if (k >= cells.length) continue;
-      td.textContent = compact(cells[k]);
+      td.textContent = fmtTriangleCell.format(cells[k]);
       attachTooltip(td, [fmtUSD.format(cells[k]), `accident year ${years[i]}, at ${ages[k]} months`]);
     }
   });
