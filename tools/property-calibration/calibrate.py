@@ -59,7 +59,7 @@ def run(seed):
         folder = Path(tmp)
         subprocess.run(["go", "run", "./cmd/claimsgen", "generate",
                         "--config", "data/property.yaml", "--seed", str(seed),
-                        "--start-year", "2017", "--years", "10", "--initial-book-size", "1200",
+                        "--from", "2017-01", "--to", "2026-12", "--initial-book-size", "1200",
                         "--origin-basis", "binder", "--out", str(folder)],
                        cwd=ROOT, check=True, capture_output=True)
         binders = {r["binder_id"]: r for r in read(folder, "binders.csv")}

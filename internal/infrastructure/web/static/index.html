@@ -18,8 +18,8 @@
       <fieldset class="run-flags">
         <legend>Run</legend>
         <label>Seed <input type="number" id="seed" value="1" min="0" step="1" required></label>
-        <label>Start year <input type="number" id="start-year" value="1998" step="1" required></label>
-        <label>Years <input type="number" id="years" value="10" min="1" step="1" required></label>
+        <div class="field">From <span id="from-field"></span></div>
+        <div class="field">To <span id="to-field"></span></div>
         <label title="Policies written in the first year; on a fleet book, fleets">Initial book size <input type="number" id="initial-book-size" value="20000" min="1" step="1" required></label>
         <label>Origin basis <select id="origin-basis">
           <option value="accident" selected>Accident month</option>
@@ -51,7 +51,7 @@
           <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
         </div>
       </div>
-      <p class="run-note">The tabs below show the fully developed run: every claim runs to closure. To reserve it, download the data as at a year end, and keep the fully developed data to compare with.</p>
+      <p class="run-note">The tabs below show the fully developed run: every claim runs to closure. To reserve it, download the data as at a month end, and keep the fully developed data to compare with.</p>
       <nav class="tabs" id="tabs">
         <button type="button" data-tab="summary" class="active">Summary</button>
         <button type="button" data-tab="triangles">Triangles</button>
@@ -79,6 +79,7 @@
   </main>
 </div>
 <div id="tooltip" class="tooltip" hidden></div>
+<script src="months.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

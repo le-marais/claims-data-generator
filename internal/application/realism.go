@@ -147,6 +147,16 @@ func EvaluateRealism(ds Dataset, p shared.Period, sections []int, ref triangle.R
 	return triangle.Compare(c, ref), nil
 }
 
+// CheckRealismPeriod reports whether a run of the period can be checked: the
+// references are accident years, so it needs a whole January to December year.
+// Callers ask before spending time on the run.
+func CheckRealismPeriod(p shared.Period) error {
+	if _, ok := p.WholeYears(); !ok {
+		return fmt.Errorf("realism check: needs at least one whole calendar year, got %s", p)
+	}
+	return nil
+}
+
 // SectionComparison builds what the realism gate scores: the accident-year
 // triangles and earned premium of the given sections of cover together, their
 // claims against each policy's premium for those sections, or of the whole
@@ -170,10 +180,10 @@ func SectionComparison(ds Dataset, p shared.Period, sections []int) (triangle.Co
 	if err := p.Validate(); err != nil {
 		return triangle.Comparison{}, err
 	}
-	whole, ok := p.WholeYears()
-	if !ok {
-		return triangle.Comparison{}, fmt.Errorf("realism check: needs at least one whole calendar year, got %s", p)
+	if err := CheckRealismPeriod(p); err != nil {
+		return triangle.Comparison{}, err
 	}
+	whole, _ := p.WholeYears()
 	policies, claims := ds.Policies, ds.Claims
 	if len(sections) > 0 {
 		policies, claims = sectionsOf(ds, sections)

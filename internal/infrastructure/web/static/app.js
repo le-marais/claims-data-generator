@@ -134,12 +134,46 @@ function sectionLabel(name) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-// The server caps run size; mirroring the caps as input bounds turns a
-// rejected run into a form validation message, and keeps the numbers in one
-// place rather than restating them here.
+// A month picker is a month select beside a year input: Firefox and Safari do
+// not support <input type="month">.
+function monthField(id, value) {
+  const { year, number } = monthParts(value);
+  const field = document.createElement("span");
+  field.id = id;
+  field.className = "month-field";
+  const name = id === "from" ? "From" : "To";
+  const month = document.createElement("select");
+  month.id = `${id}-month`;
+  month.setAttribute("aria-label", `${name} month`);
+  month.append(...MONTH_NAMES.map((text, i) => new Option(text, String(i + 1))));
+  month.value = String(number);
+  const input = document.createElement("input");
+  input.id = `${id}-year`;
+  input.type = "number";
+  input.min = 1;
+  input.max = 9999;
+  input.step = 1;
+  input.required = true;
+  input.value = year;
+  input.setAttribute("aria-label", `${name} year`);
+  field.append(month, input);
+  return field;
+}
+
+// The chosen month as "YYYY-MM", or "" before the pickers are built, which the
+// server refuses.
+function chosenMonth(id) {
+  const year = $(`#${id}-year`);
+  return year ? formatMonth(Number(year.value), Number($(`#${id}-month`).value)) : "";
+}
+
+// The server caps run size and sets the default period. Mirroring the book cap
+// as an input bound turns a rejected run into a form validation message, and
+// keeps the numbers in one place rather than restating them here.
 async function loadLimits() {
   const limits = await fetchJSON("/api/limits");
-  $("#years").max = limits.max_years;
+  $("#from-field").replaceWith(monthField("from", limits.default_from));
+  $("#to-field").replaceWith(monthField("to", limits.default_to));
   $("#initial-book-size").max = limits.max_initial_book_size;
 }
 
@@ -273,8 +307,8 @@ async function generate(event) {
   try {
     const body = {
       seed: $("#seed").value,
-      start_year: Number($("#start-year").value),
-      years: Number($("#years").value),
+      from: chosenMonth("from"),
+      to: chosenMonth("to"),
       initial_book_size: Number($("#initial-book-size").value),
       origin_basis: $("#origin-basis").value,
       params: collectParams(),
@@ -352,28 +386,22 @@ function renderResults(run) {
 
 function renderRunHeader(run) {
   $("#run-header").textContent =
-    `${run.lob} · seed ${run.seed} · ${run.start_year}–${run.start_year + run.years - 1} · ` +
+    `${run.lob} · seed ${run.seed} · ${monthName(run.from)} to ${monthName(run.to)} · ` +
     `${run.origin_basis} origin · ` +
     `${fmtInt.format(run.policies)} policies · ${fmtInt.format(run.claims)} claims · ` +
     `${fmtInt.format(run.transactions)} transactions`;
 }
 
-// The download offers each year end of the run, latest first; the CLI takes
-// any month end. A new run keeps the choice if it still has that year.
+// The download offers each month end of the run, latest first. A new run keeps
+// the choice if it still has that month.
 function renderValuationDates(run) {
   const select = $("#valuation-date");
   const chosen = select.value;
-  const full = document.createElement("option");
-  full.value = "";
-  full.textContent = "Fully developed";
-  const dates = Array.from({ length: run.years }, (_, i) => {
-    const option = document.createElement("option");
-    const year = String(run.start_year + run.years - 1 - i).padStart(4, "0");
-    option.value = `${year}-12-31`;
-    option.textContent = `As at 31 Dec ${year}`;
-    return option;
+  const dates = monthList(run.from, run.to).map((month) => {
+    const end = monthEnd(month);
+    return new Option(`As at ${Number(end.slice(-2))} ${monthName(month)}`, end);
   });
-  select.replaceChildren(full, ...dates);
+  select.replaceChildren(new Option("Fully developed", ""), ...dates);
   if (dates.some((d) => d.value === chosen)) select.value = chosen;
 }
 
@@ -404,7 +432,7 @@ function renderSummary(summary) {
   const head = table.createTHead().insertRow();
   for (const [label, tip] of SUMMARY_COLUMNS) head.append(th(label, tip));
   const body = table.createTBody();
-  for (const row of summary.years) body.append(summaryRow(row, String(row.year)));
+  for (const row of summary.years) body.append(summaryRow(row, row.label));
   table.createTFoot().append(summaryRow(summary.total, "Total"));
   $("#tab-summary").replaceChildren(table);
 }
@@ -519,7 +547,7 @@ function triangleTable(tri) {
   const body = table.createTBody();
   tri.cells.forEach((row, i) => {
     const tr = body.insertRow();
-    tr.append(th(String(tri.start_year + i)));
+    tr.append(th(tri.labels[i]));
     row.forEach((v, d) => {
       const td = tr.insertCell();
       td.textContent = compact(v);
@@ -527,7 +555,7 @@ function triangleTable(tri) {
       td.style.background = SEQ_RAMP[step];
       // Ink flips to white where the fixed ramp hex turns dark, independent of theme.
       td.style.color = step >= 6 ? "#ffffff" : "#0b0b0b";
-      attachTooltip(td, [`$${fmtMoney.format(v)}`, `origin ${tri.start_year + i}, cumulative to dev year ${d + 1}${d === devs - 1 ? "+" : ""}`]);
+      attachTooltip(td, [`$${fmtMoney.format(v)}`, `origin ${tri.labels[i]}, cumulative to dev year ${d + 1}${d === devs - 1 ? "+" : ""}`]);
     });
   });
   // ATA footer: the factor under dev column d develops d to d+1.
@@ -681,8 +709,13 @@ function renderCheck(r) {
   scope.textContent = `Covers ${Math.round(r.paid_share * 100)}% of this run's gross paid: ${names.join(" and ")}, against their own share of premium. It says nothing about the rest of the book, or about claim frequency and size on their own. ` +
     `The reference is ${ref.companies} US ${ref.label} companies with steady premium and reinsurance that write at least $${ref.min_premium / 1e6}m a year. ` +
     `Reference incurred is Schedule P incurred less its bulk and IBNR reserves, as Meyers (2015) defines it, so it compares with generated paid plus case. The loss ratio range uses each company's reported incurred loss ratio at age 10. The drift range is each company's drift over the reference median, which leaves out the market cycle the companies share.`;
+  const leftOut = document.createElement("p");
+  leftOut.className = "empty-note";
+  leftOut.textContent = `Only whole calendar years are compared. Left out: ${r.left_out.join(", ")}.`;
+  leftOut.hidden = r.left_out.length === 0;
   panel.append(
     banner,
+    leftOut,
     scope,
     bandCard("Paid age-to-age factors vs reference P5-P95", r.paid_ata || []),
     bandCard("Incurred age-to-age factors vs reference P5-P95", r.incurred_ata || []),

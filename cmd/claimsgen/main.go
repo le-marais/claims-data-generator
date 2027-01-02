@@ -40,18 +40,21 @@ presets:
 Every claim runs to closure, so the output is fully developed unless you give
 --valuation-date.
 
+A run covers the months from --from to --to, both included. Yearly figures are
+for calendar years, so a period starting or ending mid-year has a part year.
+
 generate flags:
   --preset ID              embedded preset, from the list above
   --config PATH            line of business YAML, instead of a preset
   --seed N                 master random seed (default 1)
   --out DIR                output directory (default ./output)
-  --start-year N           first calendar year of the book (default 1998)
-  --years N                number of calendar years (default 10)
-  --initial-book-size N    policies written in the first year, or fleets on a
-                           fleet book (default 20000)
+  --from YYYY-MM           first month of the run (default 2017-01)
+  --to YYYY-MM             last month of the run (default 2026-12)
+  --initial-book-size N    policies written in the first calendar year, or
+                           fleets on a fleet book (default 20000)
   --origin-basis B         monthly triangle origin: accident, underwriting or binder (default accident)
   --valuation-date D       write only what was known at a month end, such as
-                           2007-12-31: open claims, outstanding case and a
+                           2026-09-30: open claims, outstanding case and a
                            triangle up to that month. Run again without it, on
                            the same seed, for the true outcome
   --section-detail         also write claim_sections.csv and
@@ -65,8 +68,9 @@ check flags:
   --sections A,B           sections of cover to compare, together (required);
                            both references are liability only, so leave out
                            physical damage
-  --preset, --config, --seed, --start-year, --years, --initial-book-size
-                           the run to check, as for generate
+  --preset, --config, --seed, --from, --to, --initial-book-size
+                           the run to check, as for generate; only whole
+                           calendar years are compared
 
 ui flags:
   --port N                 port to listen on (default 8080)
@@ -96,18 +100,38 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // runFlags are the flags that say which run to generate.
 type runFlags struct {
-	preset, configPath                string
-	seed                              uint64
-	startYear, years, initialBookSize int
+	preset, configPath string
+	seed               uint64
+	period             shared.Period
+	initialBookSize    int
+}
+
+// monthValue is a flag holding a month, such as 2017-01.
+type monthValue struct{ month *shared.Month }
+
+func (v monthValue) String() string {
+	if v.month == nil { // the zero value the flag package builds for usage
+		return ""
+	}
+	return v.month.String()
+}
+
+func (v monthValue) Set(s string) error {
+	m, err := shared.ParseMonth(s)
+	if err != nil {
+		return err
+	}
+	*v.month = m
+	return nil
 }
 
 func addRunFlags(fs *flag.FlagSet) *runFlags {
-	f := &runFlags{}
+	f := &runFlags{period: application.DefaultPeriod}
 	fs.StringVar(&f.preset, "preset", "", "embedded preset: "+strings.Join(config.PresetIDs(), ", ")+" (default motor-personal)")
 	fs.StringVar(&f.configPath, "config", "", "line of business YAML file, instead of a preset")
 	fs.Uint64Var(&f.seed, "seed", 1, "master random seed")
-	fs.IntVar(&f.startYear, "start-year", 1998, "first calendar year")
-	fs.IntVar(&f.years, "years", 10, "number of calendar years")
+	fs.Var(monthValue{&f.period.From}, "from", "first month of the run, as YYYY-MM")
+	fs.Var(monthValue{&f.period.To}, "to", "last month of the run, as YYYY-MM")
 	fs.IntVar(&f.initialBookSize, "initial-book-size", 20000, "policies in the first year, or fleets on a fleet book")
 	return f
 }
@@ -138,24 +162,15 @@ func (f *runFlags) load(stderr io.Writer) (lob.LineOfBusiness, int) {
 	return l, 0
 }
 
-// period is the calendar years the flags name.
-func (f *runFlags) period() shared.Period {
-	return shared.CalendarYears(f.startYear, f.years)
-}
-
 // generate loads the line of business and generates the run.
 func (f *runFlags) generate(stderr io.Writer) (lob.LineOfBusiness, application.Dataset, int) {
 	l, code := f.load(stderr)
 	if code != 0 {
 		return l, application.Dataset{}, code
 	}
-	if f.years < 1 {
-		fmt.Fprintf(stderr, "claimsgen: years: must be at least 1, got %d\n", f.years)
-		return l, application.Dataset{}, 1
-	}
 	ds, err := application.GenerateDataset(context.Background(), random.NewSource(f.seed), application.GenerateRequest{
 		LOB:             l,
-		Period:          f.period(),
+		Period:          f.period,
 		InitialBookSize: f.initialBookSize,
 	})
 	if err != nil {
@@ -178,6 +193,11 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if err := rf.period.Validate(); err != nil {
+		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
+		return 2
+	}
+
 	basis := triangle.OriginBasis(*originBasis)
 	if err := basis.Validate(); err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
@@ -189,7 +209,7 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		// Checked before spending time on the run.
 		d, err := shared.ParseDate(*valuation)
 		if err == nil {
-			err = application.CheckValuationDate(d, rf.period())
+			err = application.CheckValuationDate(d, rf.period)
 		} else {
 			err = fmt.Errorf("valuation date: %w", err)
 		}
@@ -205,7 +225,7 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	ag, err := application.Aggregate(ds, rf.period(), basis)
+	ag, err := application.Aggregate(ds, rf.period, basis)
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
@@ -265,6 +285,10 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if err := rf.period.Validate(); err != nil {
+		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
+		return 2
+	}
 	check := application.RealismCheck{Line: *reference}
 	for name := range strings.SplitSeq(*sections, ",") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -284,11 +308,15 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 2
 	}
+	if err := application.CheckRealismPeriod(rf.period); err != nil {
+		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
+		return 2
+	}
 	l, ds, code := rf.generate(stderr)
 	if code != 0 {
 		return code
 	}
-	res, err := application.RunRealismCheck(ds, l, rf.period(), check)
+	res, err := application.RunRealismCheck(ds, l, rf.period, check)
 	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
@@ -296,6 +324,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	outside, total := res.Report.Outside()
 	fmt.Fprintf(stdout, "%s (seed %d) against Schedule P %s, %d companies\n", l.Name, rf.seed, res.Reference.Label, res.Reference.Companies)
 	fmt.Fprintf(stdout, "sections compared: %s, %.0f%% of the run's gross paid\n", strings.Join(res.Sections, ", "), 100*res.PaidShare)
+	if len(res.LeftOut) > 0 {
+		fmt.Fprintf(stdout, "part years left out: %s\n", strings.Join(res.LeftOut, ", "))
+	}
 	fmt.Fprintf(stdout, "%d of %d metrics inside the companies' P5-P95 range\n\n", total-outside, total)
 	fmt.Fprint(stdout, res.Report)
 	return 0

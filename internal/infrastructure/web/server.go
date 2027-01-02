@@ -126,13 +126,15 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, params)
 }
 
-// handleLimits serves the run caps so the form can mirror them as input
-// bounds instead of restating the numbers in JavaScript.
+// handleLimits serves the run caps and the default period, so the form can
+// show them instead of restating them in JavaScript.
 func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]int{
-		"max_years":              maxYears,
-		"max_initial_book_size":  maxInitialBookSize,
-		"max_projected_policies": maxProjectedPolicies,
+	writeJSON(w, http.StatusOK, limitsJSON{
+		MaxYears:             maxYears,
+		MaxInitialBookSize:   maxInitialBookSize,
+		MaxProjectedPolicies: maxProjectedPolicies,
+		DefaultFrom:          application.DefaultPeriod.From.String(),
+		DefaultTo:            application.DefaultPeriod.To.String(),
 	})
 }
 
@@ -154,16 +156,25 @@ func (s *Server) handleReferences(w http.ResponseWriter, r *http.Request) {
 // generateRequest is one run.
 type generateRequest struct {
 	Seed            string           `json:"seed"`
-	StartYear       int              `json:"start_year"`
-	Years           int              `json:"years"`
+	From            string           `json:"from"`
+	To              string           `json:"to"`
 	InitialBookSize int              `json:"initial_book_size"`
 	OriginBasis     string           `json:"origin_basis"`
 	Params          config.LOBParams `json:"params"`
 }
 
-// period is the calendar years the request names.
-func (r generateRequest) period() shared.Period {
-	return shared.CalendarYears(r.StartYear, r.Years)
+// period is the months the request names.
+func (r generateRequest) period() (shared.Period, error) {
+	from, err := shared.ParseMonth(r.From)
+	if err != nil {
+		return shared.Period{}, fmt.Errorf("from: %w", err)
+	}
+	to, err := shared.ParseMonth(r.To)
+	if err != nil {
+		return shared.Period{}, fmt.Errorf("to: %w", err)
+	}
+	p := shared.Period{From: from, To: to}
+	return p, p.Validate()
 }
 
 // checkRequest is a run and the optional realism check to make of it: the
@@ -174,13 +185,14 @@ type checkRequest struct {
 	Sections  []string `json:"sections"`
 }
 
-// run is one generated run: the request it answers, the line of business it
-// was generated for, the dataset and its aggregates.
+// run is one generated run: the request it answers, its period, the line of
+// business it was generated for, the dataset and its aggregates.
 type run struct {
-	req  generateRequest
-	line lob.LineOfBusiness
-	ds   application.Dataset
-	ag   application.Aggregates
+	req    generateRequest
+	period shared.Period
+	line   lob.LineOfBusiness
+	ds     application.Dataset
+	ag     application.Aggregates
 }
 
 // runError is a failed run with the HTTP status that reports it.
@@ -216,13 +228,17 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	if err := basis.Validate(); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
+	period, err := req.period()
+	if err != nil {
+		return run{}, &runError{http.StatusBadRequest, err.Error()}
+	}
 	line := req.Params.ToDomain()
-	if err := checkRunSize(line, req.Years, req.InitialBookSize); err != nil {
+	if err := checkRunSize(line, period.Years(), req.InitialBookSize); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
 	ds, err := application.GenerateDataset(ctx, random.NewSource(seed), application.GenerateRequest{
 		LOB:             line,
-		Period:          req.period(),
+		Period:          period,
 		InitialBookSize: req.InitialBookSize,
 	})
 	if errors.Is(err, context.Canceled) {
@@ -231,11 +247,11 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	if err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
-	ag, err := application.Aggregate(ds, req.period(), basis)
+	ag, err := application.Aggregate(ds, period, basis)
 	if err != nil {
 		return run{}, &runError{http.StatusInternalServerError, err.Error()}
 	}
-	return run{req: req, line: line, ds: ds, ag: ag}, nil
+	return run{req: req, period: period, line: line, ds: ds, ag: ag}, nil
 }
 
 // handleGenerate runs a request and returns its analytics for the browser.
@@ -272,12 +288,20 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	period, err := req.period()
+	if err == nil {
+		err = application.CheckRealismPeriod(period)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	res, rerr := generate(r.Context(), req.generateRequest)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	result, err := application.RunRealismCheck(res.ds, res.line, res.req.period(), check)
+	result, err := application.RunRealismCheck(res.ds, res.line, res.period, check)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -309,7 +333,11 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
 			return
 		}
-		if err := application.CheckValuationDate(date, req.period()); err != nil {
+		period, err := req.period()
+		if err == nil {
+			err = application.CheckValuationDate(date, period)
+		}
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -363,14 +391,11 @@ func downloadName(req generateRequest, date shared.Date) string {
 	return fmt.Sprintf("%s-seed-%s.zip", name, req.Seed)
 }
 
-// checkRunSize rejects a run of no years, and one that would be too large to
-// be a deliberate ask. The use case takes a period of months, so the bound on
-// years is checked here; the other lower bounds stay with it. The upper bounds
-// are a property of this interface, which is why the CLI does not share them.
+// checkRunSize rejects a run too large to be a deliberate ask. years is the
+// calendar years the period touches; the lower bounds stay with the period and
+// the use case. The upper bounds are a property of this interface, which is why
+// the CLI does not share them.
 func checkRunSize(l lob.LineOfBusiness, years, initialBookSize int) error {
-	if years < 1 {
-		return fmt.Errorf("years: must be at least 1, got %d", years)
-	}
 	if years > maxYears {
 		return fmt.Errorf("years: must be at most %d, got %d", maxYears, years)
 	}

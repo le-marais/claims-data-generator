@@ -45,7 +45,7 @@ button { font: inherit; cursor: pointer; }
   background: var(--surface-1);
 }
 .config h1 { font-size: 18px; margin: 0 0 12px; }
-.config label {
+.config label, .config .field {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -64,6 +64,9 @@ button { font: inherit; cursor: pointer; }
   border: 1px solid var(--baseline);
   border-radius: 4px;
 }
+.config .month-field { display: flex; gap: 4px; }
+.config .month-field select { width: 68px; }
+.config .month-field input { width: 68px; }
 fieldset { border: 1px solid var(--grid); border-radius: 6px; margin: 12px 0; padding: 8px 10px; }
 legend, summary { font-size: 13px; font-weight: 600; }
 details { margin: 12px 0; }

@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
 
@@ -13,6 +14,14 @@ type lobInfoJSON struct {
 	Summary string `json:"summary"`
 	Market  string `json:"market"`
 	Basis   string `json:"basis"`
+}
+
+type limitsJSON struct {
+	MaxYears             int    `json:"max_years"`
+	MaxInitialBookSize   int    `json:"max_initial_book_size"`
+	MaxProjectedPolicies int    `json:"max_projected_policies"`
+	DefaultFrom          string `json:"default_from"`
+	DefaultTo            string `json:"default_to"`
 }
 
 type generateResponseJSON struct {
@@ -25,8 +34,8 @@ type generateResponseJSON struct {
 type runInfoJSON struct {
 	LOB             string `json:"lob"`
 	Seed            string `json:"seed"`
-	StartYear       int    `json:"start_year"`
-	Years           int    `json:"years"`
+	From            string `json:"from"`
+	To              string `json:"to"`
 	InitialBookSize int    `json:"initial_book_size"`
 	OriginBasis     string `json:"origin_basis"`
 	Policies        int    `json:"policies"`
@@ -41,6 +50,7 @@ type summaryJSON struct {
 
 type summaryRowJSON struct {
 	Year          int      `json:"year"`
+	Label         string   `json:"label"`
 	Policies      int      `json:"policies"`
 	Claims        int      `json:"claims"`
 	NilClaims     int      `json:"nil_claims"`
@@ -58,9 +68,10 @@ type trianglesJSON struct {
 }
 
 type triangleJSON struct {
-	StartYear int         `json:"start_year"`
-	Cells     [][]float64 `json:"cells"`
-	ATA       []*float64  `json:"ata"`
+	// Labels names each row's accident year.
+	Labels []string    `json:"labels"`
+	Cells  [][]float64 `json:"cells"`
+	ATA    []*float64  `json:"ata"`
 }
 
 type distributionsJSON struct {
@@ -85,6 +96,8 @@ type realismJSON struct {
 	Reference referenceJSON `json:"reference"`
 	// Sections names the sections compared, together.
 	Sections []string `json:"sections"`
+	// LeftOut labels the part years the check did not compare.
+	LeftOut []string `json:"left_out"`
 	// PaidShare is those sections' share of the run's gross paid.
 	PaidShare      float64        `json:"paid_share"`
 	PaidATA        []ageCheckJSON `json:"paid_ata"`
@@ -124,19 +137,19 @@ func buildResponse(req generateRequest, ds application.Dataset, ag application.A
 		Run: runInfoJSON{
 			LOB:             req.Params.Name,
 			Seed:            req.Seed,
-			StartYear:       req.StartYear,
-			Years:           req.Years,
+			From:            ag.Period.From.String(),
+			To:              ag.Period.To.String(),
 			InitialBookSize: req.InitialBookSize,
 			OriginBasis:     string(ag.Basis),
 			Policies:        len(ds.Policies),
 			Claims:          len(ds.Claims),
 			Transactions:    len(ds.Transactions),
 		},
-		Summary: summaryView(application.Summarize(ds, req.period())),
+		Summary: summaryView(application.Summarize(ds, ag.Period)),
 		Triangles: trianglesJSON{
-			Paid:     triangleView(ag.Annual.Paid),
-			NetPaid:  triangleView(ag.Annual.NetPaid),
-			Incurred: triangleView(ag.Annual.Incurred),
+			Paid:     triangleView(ag.Annual.Paid, ag.Period),
+			NetPaid:  triangleView(ag.Annual.NetPaid, ag.Period),
+			Incurred: triangleView(ag.Annual.Incurred, ag.Period),
 		},
 		Distributions: distributionsView(application.ComputeDistributions(ds)),
 	}
@@ -153,6 +166,7 @@ func summaryView(r application.SummaryReport) summaryJSON {
 func summaryRowView(s application.YearSummary) summaryRowJSON {
 	row := summaryRowJSON{
 		Year:          s.Year,
+		Label:         s.Label,
 		Policies:      s.Policies,
 		Claims:        s.Claims,
 		NilClaims:     s.NilClaims,
@@ -167,9 +181,13 @@ func summaryRowView(s application.YearSummary) summaryRowJSON {
 	return row
 }
 
-// triangleView converts a triangle for JSON: NaN age-to-age factors (ages
-// with no usable data) become null.
-func triangleView(t triangle.Triangle) triangleJSON {
+// triangleView converts an annual triangle of a run of the period for JSON:
+// NaN age-to-age factors (ages with no usable data) become null.
+func triangleView(t triangle.Triangle, p shared.Period) triangleJSON {
+	labels := make([]string, len(t.Cells))
+	for i := range labels {
+		labels[i] = p.YearLabel(t.StartYear + i)
+	}
 	factors := t.ATAFactors()
 	ata := make([]*float64, len(factors))
 	for i, f := range factors {
@@ -178,7 +196,7 @@ func triangleView(t triangle.Triangle) triangleJSON {
 			ata[i] = &v
 		}
 	}
-	return triangleJSON{StartYear: t.StartYear, Cells: t.Cells, ATA: ata}
+	return triangleJSON{Labels: labels, Cells: t.Cells, ATA: ata}
 }
 
 func distributionsView(d application.Distributions) distributionsJSON {
@@ -216,6 +234,7 @@ func checkView(res application.RealismResult) realismJSON {
 	return realismJSON{
 		Reference:   referenceView(res.Reference),
 		Sections:    res.Sections,
+		LeftOut:     append([]string{}, res.LeftOut...), // [] rather than null
 		PaidShare:   res.PaidShare,
 		PaidATA:     ageChecksView(r.PaidATA),
 		IncurredATA: ageChecksView(r.IncurredATA),

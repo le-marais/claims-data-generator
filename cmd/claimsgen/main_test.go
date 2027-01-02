@@ -1,19 +1,28 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"encoding/json"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/le-marais/claimsgen/internal/infrastructure/config"
+	"github.com/le-marais/claimsgen/internal/infrastructure/web"
 )
 
 func TestGenerateWritesDataset(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "output")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"generate", "--out", out, "--years", "2", "--initial-book-size", "100", "--seed", "7"}, &stdout, &stderr)
+	code := run([]string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--seed", "7"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
@@ -31,10 +40,10 @@ func TestGenerateSameSeedSameBytes(t *testing.T) {
 	outA := filepath.Join(t.TempDir(), "a")
 	outB := filepath.Join(t.TempDir(), "b")
 	var buf bytes.Buffer
-	if code := run([]string{"generate", "--out", outA, "--years", "2", "--initial-book-size", "100", "--seed", "9"}, &buf, &buf); code != 0 {
+	if code := run([]string{"generate", "--out", outA, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--seed", "9"}, &buf, &buf); code != 0 {
 		t.Fatalf("first run failed: %s", buf.String())
 	}
-	if code := run([]string{"generate", "--out", outB, "--years", "2", "--initial-book-size", "100", "--seed", "9"}, &buf, &buf); code != 0 {
+	if code := run([]string{"generate", "--out", outB, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--seed", "9"}, &buf, &buf); code != 0 {
 		t.Fatalf("second run failed: %s", buf.String())
 	}
 	for _, name := range []string{"policies.csv", "claims.csv", "transactions.csv", "triangles.csv", "exposure.csv"} {
@@ -49,7 +58,7 @@ func TestGenerateSameSeedSameBytes(t *testing.T) {
 func TestGenerateWritesTrianglesAndExposure(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "output")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"generate", "--out", out, "--years", "2", "--initial-book-size", "100", "--seed", "7"}, &stdout, &stderr)
+	code := run([]string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--seed", "7"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
@@ -70,7 +79,7 @@ func TestGenerateAcceptsBothOriginBases(t *testing.T) {
 	for _, basis := range []string{"accident", "underwriting"} {
 		out := filepath.Join(t.TempDir(), "output")
 		var stdout, stderr bytes.Buffer
-		code := run([]string{"generate", "--out", out, "--years", "2", "--initial-book-size", "100",
+		code := run([]string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100",
 			"--seed", "7", "--origin-basis", basis}, &stdout, &stderr)
 		if code != 0 {
 			t.Fatalf("basis %q: exit code = %d, stderr: %s", basis, code, stderr.String())
@@ -86,7 +95,7 @@ func TestGenerateOriginBasesDifferInTheOutput(t *testing.T) {
 		t.Helper()
 		out := filepath.Join(t.TempDir(), "output")
 		var buf bytes.Buffer
-		if code := run([]string{"generate", "--out", out, "--years", "2", "--initial-book-size", "100",
+		if code := run([]string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100",
 			"--seed", "7", "--origin-basis", basis}, &buf, &buf); code != 0 {
 			t.Fatalf("basis %q failed: %s", basis, buf.String())
 		}
@@ -147,10 +156,10 @@ func TestGeneratePresetMatchesTheDefault(t *testing.T) {
 	outA := filepath.Join(t.TempDir(), "a")
 	outB := filepath.Join(t.TempDir(), "b")
 	var buf bytes.Buffer
-	if code := run([]string{"generate", "--out", outA, "--years", "2", "--initial-book-size", "100"}, &buf, &buf); code != 0 {
+	if code := run([]string{"generate", "--out", outA, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100"}, &buf, &buf); code != 0 {
 		t.Fatalf("default run failed: %s", buf.String())
 	}
-	if code := run([]string{"generate", "--out", outB, "--years", "2", "--initial-book-size", "100", "--preset", "motor-personal"}, &buf, &buf); code != 0 {
+	if code := run([]string{"generate", "--out", outB, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--preset", "motor-personal"}, &buf, &buf); code != 0 {
 		t.Fatalf("preset run failed: %s", buf.String())
 	}
 	for _, name := range []string{"policies.csv", "claims.csv", "transactions.csv", "triangles.csv", "exposure.csv"} {
@@ -166,7 +175,7 @@ func TestGeneratePresetMatchesTheDefault(t *testing.T) {
 func TestGenerateCommercialPresetWritesFleets(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "output")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"generate", "--out", out, "--years", "2", "--initial-book-size", "50", "--preset", "motor-commercial"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "50", "--preset", "motor-commercial"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	if !strings.HasPrefix(stdout.String(), "motor-commercial:") {
@@ -216,7 +225,7 @@ func TestCheckComparesAConfigWithAReference(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	args := []string{"check", "--config", filepath.Join("..", "..", "internal", "infrastructure", "config", "motor-personal.yaml"),
 		"--reference", "private_passenger_auto", "--sections", "third_party_property, third_party_injury",
-		"--years", "2", "--initial-book-size", "300"}
+		"--from", "1998-01", "--to", "1999-12", "--initial-book-size", "300"}
 	if code := run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
@@ -250,7 +259,7 @@ func TestCheckRejectsABadChoice(t *testing.T) {
 func TestGenerateAtAValuationDate(t *testing.T) {
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
-	args := []string{"generate", "--out", dir, "--years", "3", "--initial-book-size", "500", "--seed", "7",
+	args := []string{"generate", "--out", dir, "--from", "1998-01", "--to", "2000-12", "--initial-book-size", "500", "--seed", "7",
 		"--valuation-date", "1999-12-31", "--section-detail", "--episodes"}
 	if code := run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
@@ -295,9 +304,9 @@ func TestGenerateAtAValuationDate(t *testing.T) {
 
 func TestGenerateRejectsABadValuationDate(t *testing.T) {
 	for date, want := range map[string]string{
-		"2007":       "YYYY-MM-DD",
-		"2007-12-30": "2007-12-31",
-		"1997-12-31": "first month",
+		"2017":       "YYYY-MM-DD",
+		"2017-12-30": "2017-12-31",
+		"2016-12-31": "first month",
 	} {
 		out := filepath.Join(t.TempDir(), "output")
 		var stdout, stderr bytes.Buffer
@@ -307,6 +316,138 @@ func TestGenerateRejectsABadValuationDate(t *testing.T) {
 		if _, err := os.Stat(out); err == nil {
 			t.Errorf("%s: a rejected run wrote files", date)
 		}
+	}
+}
+
+var allFiles = []string{"policies.csv", "claims.csv", "transactions.csv", "triangles.csv", "exposure.csv"}
+
+// The default period is January 2017 to December 2026, byte for byte.
+func TestGenerateDefaultPeriod(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "plain")
+	named := filepath.Join(t.TempDir(), "named")
+	var buf bytes.Buffer
+	if code := run([]string{"generate", "--out", plain, "--initial-book-size", "100"}, &buf, &buf); code != 0 {
+		t.Fatalf("default run failed: %s", buf.String())
+	}
+	if code := run([]string{"generate", "--out", named, "--initial-book-size", "100", "--from", "2017-01", "--to", "2026-12"}, &buf, &buf); code != 0 {
+		t.Fatalf("named run failed: %s", buf.String())
+	}
+	for _, name := range allFiles {
+		a, _ := os.ReadFile(filepath.Join(plain, name))
+		b, _ := os.ReadFile(filepath.Join(named, name))
+		if len(a) == 0 || !bytes.Equal(a, b) {
+			t.Errorf("%s is empty or differs between the default and --from 2017-01 --to 2026-12", name)
+		}
+	}
+}
+
+func TestRejectsABadPeriod(t *testing.T) {
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"ends before it starts": {[]string{"--from", "2017-02", "--to", "2017-01"}, "period: ends 2017-01"},
+		"year alone":            {[]string{"--from", "2017"}, "flag -from"},
+		"month thirteen":        {[]string{"--to", "2017-13"}, "flag -to"},
+		"empty from":            {[]string{"--from", ""}, "flag -from"},
+		"empty to":              {[]string{"--to="}, "flag -to"},
+		"month zero of year":    {[]string{"--from", "0000-01"}, "period: needs"},
+		"old start year flag":   {[]string{"--start-year", "2017"}, "start-year"},
+		"old years flag":        {[]string{"--years", "2"}, "years"},
+	} {
+		for _, command := range [][]string{
+			{"generate", "--out", filepath.Join(t.TempDir(), "output")},
+			{"check", "--reference", "commercial_auto", "--sections", "third_party_injury"},
+		} {
+			t.Run(command[0]+" "+name, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := run(append(slices.Clone(command), c.args...), &stdout, &stderr)
+				if code != 2 || !strings.Contains(stderr.String(), c.want) {
+					t.Errorf("exit code = %d, stderr %q; want 2 mentioning %q", code, stderr.String(), c.want)
+				}
+				if command[0] == "generate" {
+					if _, err := os.Stat(command[2]); err == nil {
+						t.Error("a rejected run wrote files")
+					}
+				}
+			})
+		}
+	}
+}
+
+// The check compares whole calendar years, says which part years it left out,
+// and is refused before the run when the period has no whole year.
+func TestCheckOnAPeriodWithPartYears(t *testing.T) {
+	args := []string{"check", "--reference", "private_passenger_auto", "--sections", "third_party_injury",
+		"--initial-book-size", "300"}
+	var stdout, stderr bytes.Buffer
+	if code := run(append(slices.Clone(args), "--from", "1998-07", "--to", "2000-09"), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	if want := "part years left out: 1998 (Jul-Dec), 2000 (Jan-Sep)"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("stdout should say %q:\n%s", want, stdout.String())
+	}
+	stdout.Reset()
+	if code := run(append(slices.Clone(args), "--from", "1998-07", "--to", "1999-06"), &stdout, &stderr); code != 2 {
+		t.Errorf("no whole year: exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "whole calendar year") {
+		t.Errorf("stderr %q should ask for a whole calendar year", stderr.String())
+	}
+}
+
+// The browser's download at a month end is the CLI's --valuation-date, byte for
+// byte.
+func TestDownloadAtAMonthEndMatchesTheCLI(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "output")
+	var buf bytes.Buffer
+	if code := run([]string{"generate", "--out", out, "--initial-book-size", "100", "--seed", "7",
+		"--valuation-date", "2026-09-30"}, &buf, &buf); code != 0 {
+		t.Fatalf("CLI run failed: %s", buf.String())
+	}
+	params, err := config.PresetParams("motor-personal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"seed": "7", "from": "2017-01", "to": "2026-12", "initial_book_size": 100,
+		"params": params, "valuation_date": "2026-09-30",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/download", bytes.NewReader(body))
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	web.NewServer().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	z, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range z.File {
+		names = append(names, f.Name)
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(filepath.Join(out, f.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s differs between the download and the CLI", f.Name)
+		}
+	}
+	if !slices.Equal(names, allFiles) {
+		t.Errorf("files = %v, want %v", names, allFiles)
 	}
 }
 
@@ -346,7 +487,7 @@ func TestUnknownSubcommandPrintsUsage(t *testing.T) {
 
 // sectionDetailArgs is a small, fast run; extra flags are appended.
 func sectionDetailArgs(out string, extra ...string) []string {
-	args := []string{"generate", "--out", out, "--years", "2", "--initial-book-size", "100", "--seed", "7"}
+	args := []string{"generate", "--out", out, "--from", "1998-01", "--to", "1999-12", "--initial-book-size", "100", "--seed", "7"}
 	return append(args, extra...)
 }
 
