@@ -76,7 +76,7 @@ summary { cursor: pointer; }
 .excess-row { display: flex; gap: 6px; margin: 4px 0; align-items: center; }
 .excess-row input { width: 110px; }
 .excess-row button { border: none; background: none; color: var(--muted); padding: 2px; }
-#reset-params {
+.small-btn {
   margin-top: 8px;
   padding: 4px 8px;
   background: none;
@@ -85,6 +85,21 @@ summary { cursor: pointer; }
   color: var(--text-secondary);
   font-size: 13px;
 }
+.change-row { min-inline-size: 0; }
+.config .change-row select.change-target { flex: 1; min-width: 0; }
+.change-row legend { color: var(--text-secondary); }
+.change-row .small-btn { margin-top: 2px; }
+#add-change { margin-top: 0; }
+#add-change:disabled { opacity: 0.6; cursor: default; }
+.change-problem:not(:empty) {
+  margin-top: 8px;
+  padding: 8px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--status-critical) 12%, var(--surface-1));
+  border: 1px solid var(--status-critical);
+  border-radius: 6px;
+}
+.change-note { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
 #generate-btn {
   width: 100%;
   padding: 8px;

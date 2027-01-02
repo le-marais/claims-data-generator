@@ -129,19 +129,13 @@ function sectionDefaults() {
   return table;
 }
 
-function sectionLabel(name) {
-  const text = name.replaceAll("_", " ");
-  return text[0].toUpperCase() + text.slice(1);
-}
-
 // A month picker is a month select beside a year input: Firefox and Safari do
 // not support <input type="month">.
-function monthField(id, value) {
+function monthField(id, value, name) {
   const { year, number } = monthParts(value);
   const field = document.createElement("span");
   field.id = id;
   field.className = "month-field";
-  const name = id === "from" ? "From" : "To";
   const month = document.createElement("select");
   month.id = `${id}-month`;
   month.setAttribute("aria-label", `${name} month`);
@@ -167,13 +161,21 @@ function chosenMonth(id) {
   return year ? formatMonth(Number(year.value), Number($(`#${id}-month`).value)) : "";
 }
 
+// The chosen month, or "" while its year is blank or half typed.
+function completeMonth(id) {
+  const year = Number($(`#${id}-year`)?.value);
+  return year >= 1000 && year <= 9999 ? chosenMonth(id) : "";
+}
+
 // The server caps run size and sets the default period. Mirroring the book cap
 // as an input bound turns a rejected run into a form validation message, and
 // keeps the numbers in one place rather than restating them here.
 async function loadLimits() {
   const limits = await fetchJSON("/api/limits");
-  $("#from-field").replaceWith(monthField("from", limits.default_from));
-  $("#to-field").replaceWith(monthField("to", limits.default_to));
+  $("#from-field").replaceWith(monthField("from", limits.default_from, "From"));
+  $("#to-field").replaceWith(monthField("to", limits.default_to, "To"));
+  rowsTo = limits.default_to;
+  maxChangeFactor = limits.max_change_factor;
   $("#initial-book-size").max = limits.max_initial_book_size;
 }
 
@@ -204,6 +206,7 @@ function buildParamsForm() {
     }
     if (group.label === "Book") root.append(buildExcessTable());
   }
+  restoreChanges();
 }
 
 function appendFieldGroup(root, title, fields, prefix) {
@@ -247,6 +250,125 @@ function excessRow(value, weight) {
   return row;
 }
 
+// Changes over time -----------------------------------------------------------
+
+// The To month the rows are dated against: the last complete one on screen.
+// Rows move with it, and it is null when the limits did not load.
+let rowsTo = null;
+let maxChangeFactor = 0; // served by /api/limits
+let changeIds = 0; // makes each row's element ids its own
+
+// The preset's changes replace whatever rows there are. Without a period there
+// is no month to date them against, and Generate is refused anyway.
+function restoreChanges() {
+  if (!rowsTo) return;
+  $("#change-rows").replaceChildren(...rowsFromPreset(preset.changes_over_time, rowsTo).map(changeRow));
+  $("#add-change").disabled = false;
+  showChanges();
+}
+
+function changeRow(row) {
+  const id = `change-${++changeIds}`;
+  const group = document.createElement("fieldset");
+  group.className = "change-row";
+  group.dataset.id = id;
+
+  const target = document.createElement("select");
+  target.className = "change-target";
+  target.append(...["policies", ...preset.claims.sections.map((s) => s.name)]
+    .map((name) => new Option(changeTargetLabel(name), name)));
+  target.value = row.target;
+
+  const factor = numberInput(row.factor);
+  factor.className = "change-factor";
+  factor.min = 0;
+  factor.max = maxChangeFactor;
+
+  const over = numberInput(row.over_months);
+  over.className = "change-over";
+  over.min = 0;
+  over.step = 1;
+
+  const from = document.createElement("div");
+  from.className = "field";
+  from.title = "The month the change starts.";
+  from.append("From ", monthField(`${id}-from`, row.from, "From"));
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "small-btn change-remove";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", () => {
+    group.remove();
+    showChanges();
+    $("#add-change").focus();
+  });
+
+  group.append(
+    document.createElement("legend"),
+    labelled("Applies to", target),
+    labelled("Factor", factor, "The level relative to no change: 1 is no change, 2 is double."),
+    from,
+    labelled("Over months", over, "Months the level takes to reach the factor; 0 is a step."),
+    remove,
+  );
+  return group;
+}
+
+function labelled(text, control, tip = "") {
+  const label = document.createElement("label");
+  label.title = tip;
+  label.append(text, control);
+  return label;
+}
+
+// The rows on screen, in order. By default a row whose year is blank or half
+// typed has no month.
+function readChanges(month = completeMonth) {
+  return [...$("#change-rows").children].map((group) => ({
+    target: group.querySelector(".change-target").value,
+    factor: Number(group.querySelector(".change-factor").value),
+    from: month(`${group.dataset.id}-from`),
+    months_before_end: 0,
+    over_months: Number(group.querySelector(".change-over").value),
+  }));
+}
+
+// Numbers the rows as the messages do, and says what is wrong with them.
+function showChanges() {
+  [...$("#change-rows").children].forEach((group, i) => {
+    group.querySelector("legend").textContent = `Change ${i + 1}`;
+    group.querySelector(".change-remove").setAttribute("aria-label", `Remove change ${i + 1}`);
+  });
+  const from = completeMonth("from");
+  const problem = from && rowsTo ? changeProblem(readChanges(), from, rowsTo) : "";
+  // Rewriting the same sentence would have a screen reader announce it again.
+  if ($("#change-problem").textContent !== problem) $("#change-problem").textContent = problem;
+}
+
+// A new complete To moves every row by as many months as it moved.
+function followTo() {
+  const to = completeMonth("to");
+  if (!to || to === rowsTo) return;
+  const groups = [...$("#change-rows").children];
+  readChanges().forEach((row, i) => {
+    if (!row.from) return;
+    const { year, number } = monthParts(shiftRows([row], rowsTo, to)[0].from);
+    const id = `${groups[i].dataset.id}-from`;
+    $(`#${id}-month`).value = String(number);
+    $(`#${id}-year`).value = year;
+  });
+  rowsTo = to;
+}
+
+// The new row is a ramp over the period's last year, for the user to adjust.
+function addChange() {
+  const row = changeRow({ target: "policies", factor: 1.5, from: shiftMonth(rowsTo, -11), over_months: 12 });
+  $("#change-rows").append(row);
+  showChanges();
+  row.querySelector("select").focus();
+}
+
 function collectParams() {
   const params = structuredClone(preset);
   for (const input of $("#params-form").querySelectorAll("input[data-path]")) {
@@ -257,6 +379,8 @@ function collectParams() {
     const [value, weight] = row.querySelectorAll("input");
     return { value: Number(value.value), weight: Number(weight.value) };
   });
+  // Months go as typed, as the period's do, so the server names a wrong year.
+  params.changes_over_time = readChanges(chosenMonth);
   return params;
 }
 
@@ -294,6 +418,9 @@ let shownRun = null;
 
 async function generate(event) {
   event.preventDefault();
+  // Without the limits there are no period pickers: the load error says why,
+  // and stays.
+  if (!$("#to-year")) return;
   clearError();
   if (!preset) { showError("Preset failed to load — reload the page."); return; }
   const btn = $("#generate-btn");
@@ -779,6 +906,11 @@ function initTabs() {
 }
 
 $("#config-form").addEventListener("submit", generate);
+$("#config-form").addEventListener("input", () => {
+  followTo();
+  showChanges();
+});
+$("#add-change").addEventListener("click", addChange);
 // An invalid field in the closed parameter panel would block Generate with
 // nothing on screen to say why, so open the panel. invalid does not bubble.
 $("#params-details").addEventListener("invalid", () => { $("#params-details").open = true; }, true);
@@ -790,6 +922,7 @@ $("#reset-params").addEventListener("click", () => {
   try { buildParamsForm(); } catch (e) { showError(e.message); }
 });
 initTabs();
-loadLimits().catch((e) => showError(e.message));
+// The preset's changes are dated against the period, so the limits come first.
+const limitsLoaded = loadLimits().catch((e) => showError(e.message));
 loadReferences().catch((e) => showError(e.message));
-loadFields().then(loadLOBs).catch((e) => showError(e.message));
+Promise.all([loadFields(), limitsLoaded]).then(loadLOBs).catch((e) => showError(e.message));

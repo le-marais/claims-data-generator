@@ -40,6 +40,8 @@ const (
 	maxYears             = 100
 	maxInitialBookSize   = 1_000_000
 	maxProjectedPolicies = 2_000_000
+	// maxChangeFactor is the highest level a change over time may arrive at.
+	maxChangeFactor = 100
 )
 
 // statusClientClosedRequest is nginx's 499: the client went away before the
@@ -133,6 +135,7 @@ func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {
 		MaxYears:             maxYears,
 		MaxInitialBookSize:   maxInitialBookSize,
 		MaxProjectedPolicies: maxProjectedPolicies,
+		MaxChangeFactor:      maxChangeFactor,
 		DefaultFrom:          application.DefaultPeriod.From.String(),
 		DefaultTo:            application.DefaultPeriod.To.String(),
 	})
@@ -402,10 +405,15 @@ func downloadName(req generateRequest, date shared.Date) string {
 func checkRunSize(l lob.LineOfBusiness, period shared.Period, initialBookSize int) error {
 	years := period.Years()
 	if years > maxYears {
-		return fmt.Errorf("years: must be at most %d, got %d", maxYears, years)
+		return fmt.Errorf("period: covers %d calendar years, more than the limit of %d", years, maxYears)
 	}
 	if initialBookSize > maxInitialBookSize {
 		return fmt.Errorf("initial book size: must be at most %d, got %d", maxInitialBookSize, initialBookSize)
+	}
+	for i, c := range l.ChangesOverTime {
+		if c.Factor > maxChangeFactor {
+			return fmt.Errorf("change %d (%s): factor: must be at most %d, got %g", i+1, c.Target, maxChangeFactor, c.Factor)
+		}
 	}
 	schedules, err := l.Schedules(period)
 	if err != nil {

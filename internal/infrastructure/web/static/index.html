@@ -20,16 +20,23 @@
         <label>Seed <input type="number" id="seed" value="1" min="0" step="1" required></label>
         <div class="field">From <span id="from-field"></span></div>
         <div class="field">To <span id="to-field"></span></div>
-        <label title="Policies written in the first year; on a fleet book, fleets">Initial book size <input type="number" id="initial-book-size" value="20000" min="1" step="1" required></label>
+        <label title="Policies written in the first calendar year; on a fleet book, fleets">Initial book size <input type="number" id="initial-book-size" value="20000" min="1" step="1" required></label>
         <label>Origin basis <select id="origin-basis">
           <option value="accident" selected>Accident month</option>
           <option value="underwriting">Underwriting month</option>
         </select></label>
       </fieldset>
+      <fieldset class="changes">
+        <legend>Changes over time</legend>
+        <div id="change-rows"></div>
+        <button type="button" id="add-change" class="small-btn" disabled>+ Add change</button>
+        <div id="change-problem" class="change-problem" role="status"></div>
+        <p class="change-note">Claims changes are not priced: premium does not allow for them.</p>
+      </fieldset>
       <details id="params-details">
         <summary>Line of business parameters</summary>
         <div id="params-form"></div>
-        <button type="button" id="reset-params">Reset to preset defaults</button>
+        <button type="button" id="reset-params" class="small-btn">Reset to preset defaults</button>
       </details>
       <button type="submit" id="generate-btn">Generate</button>
       <button type="button" id="cancel-btn" hidden>Cancel</button>
@@ -80,6 +87,7 @@
 </div>
 <div id="tooltip" class="tooltip" hidden></div>
 <script src="months.js"></script>
+<script src="changes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

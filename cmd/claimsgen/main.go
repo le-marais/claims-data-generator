@@ -132,7 +132,7 @@ func addRunFlags(fs *flag.FlagSet) *runFlags {
 	fs.Uint64Var(&f.seed, "seed", 1, "master random seed")
 	fs.Var(monthValue{&f.period.From}, "from", "first month of the run, as YYYY-MM")
 	fs.Var(monthValue{&f.period.To}, "to", "last month of the run, as YYYY-MM")
-	fs.IntVar(&f.initialBookSize, "initial-book-size", 20000, "policies in the first year, or fleets on a fleet book")
+	fs.IntVar(&f.initialBookSize, "initial-book-size", 20000, "policies in the first calendar year, or fleets on a fleet book")
 	return f
 }
 

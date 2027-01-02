@@ -20,6 +20,7 @@ type limitsJSON struct {
 	MaxYears             int    `json:"max_years"`
 	MaxInitialBookSize   int    `json:"max_initial_book_size"`
 	MaxProjectedPolicies int    `json:"max_projected_policies"`
+	MaxChangeFactor      int    `json:"max_change_factor"`
 	DefaultFrom          string `json:"default_from"`
 	DefaultTo            string `json:"default_to"`
 }

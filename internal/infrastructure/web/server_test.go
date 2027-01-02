@@ -583,7 +583,7 @@ func TestAllowsLocalOrigin(t *testing.T) {
 
 func TestServesStaticAssets(t *testing.T) {
 	srv := newTestServer(t)
-	for _, target := range []string{"/app.js", "/months.js", "/style.css"} {
+	for _, target := range []string{"/app.js", "/changes.js", "/months.js", "/style.css"} {
 		rec := do(t, srv, "GET", target, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, want 200", target, rec.Code)
@@ -601,12 +601,16 @@ func TestLimitsEndpoint(t *testing.T) {
 		MaxInitialBookSize int    `json:"max_initial_book_size"`
 		DefaultFrom        string `json:"default_from"`
 		DefaultTo          string `json:"default_to"`
+		MaxChangeFactor    int    `json:"max_change_factor"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &limits); err != nil {
 		t.Fatal(err)
 	}
 	if limits.MaxYears <= 0 || limits.MaxInitialBookSize <= 0 {
 		t.Fatalf("limits = %+v, want positive caps for the form to mirror", limits)
+	}
+	if limits.MaxChangeFactor != 100 {
+		t.Errorf("max_change_factor = %d, want 100", limits.MaxChangeFactor)
 	}
 	if limits.DefaultFrom != "2017-01" || limits.DefaultTo != "2026-12" {
 		t.Errorf("default period = %s to %s, want 2017-01 to 2026-12", limits.DefaultFrom, limits.DefaultTo)
@@ -651,14 +655,46 @@ func TestGenerateWithNoPoliciesWritten(t *testing.T) {
 	}
 }
 
+// A policies change reaches the run, and a factor at the cap is accepted.
+func TestGenerateAppliesAPoliciesChange(t *testing.T) {
+	policies := func(t *testing.T, factor float64) int {
+		t.Helper()
+		body := generateBody(t)
+		if factor != 1 {
+			withChange(body, config.Change{Target: "policies", Factor: factor, From: "1999-01"})
+		}
+		rec := do(t, newTestServer(t), "POST", "/api/generate", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			Run struct {
+				Policies int `json:"policies"`
+			} `json:"run"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp.Run.Policies
+	}
+	unchanged := policies(t, 1)
+	for name, factor := range map[string]float64{"doubled": 2, "at the cap": 100} {
+		t.Run(name, func(t *testing.T) {
+			if got := policies(t, factor); got <= unchanged {
+				t.Errorf("policies = %d, want more than %d", got, unchanged)
+			}
+		})
+	}
+}
+
 func TestGenerateRejectsOversizedRuns(t *testing.T) {
 	cases := []struct {
 		name string
 		edit func(map[string]any)
 		want string
 	}{
-		{"years above the cap", func(b map[string]any) { b["to"] = "2998-12" }, "years: must be at most 100"},
-		{"a part year counts as a year", func(b map[string]any) { b["to"] = "2098-01" }, "years: must be at most 100, got 101"},
+		{"years above the cap", func(b map[string]any) { b["to"] = "2998-12" }, "period: covers 1001 calendar years, more than the limit of 100"},
+		{"a part year counts as a year", func(b map[string]any) { b["to"] = "2098-01" }, "period: covers 101 calendar years, more than the limit of 100"},
 		{"book above the cap", func(b map[string]any) { b["initial_book_size"] = 50_000_000 }, "initial book size"},
 		{
 			// Neither scalar is over its own cap; the compounding is.
@@ -691,6 +727,12 @@ func TestGenerateRejectsOversizedRuns(t *testing.T) {
 				withChange(b, config.Change{Target: "policies", Factor: 2, From: "2000-01"})
 			},
 			"change 1 (policies): starts 2000-01, outside the period 1998-01 to 1999-12",
+		},
+		{
+			"factor above the cap", func(b map[string]any) {
+				withChange(b, config.Change{Target: "third_party_injury", Factor: 250, From: "1999-01"})
+			},
+			"change 1 (third_party_injury): factor: must be at most 100, got 250",
 		},
 		{
 			"change with no start", func(b map[string]any) {
