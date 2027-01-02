@@ -117,6 +117,9 @@ func TestPeriodValidate(t *testing.T) {
 		p    shared.Period
 		want string
 	}{
+		{shared.Period{}, "period: needs a first and a last month"},
+		{shared.Period{From: shared.NewMonth(2017, time.January)}, "period: needs a first and a last month"},
+		{shared.Period{To: shared.NewMonth(2017, time.January)}, "period: needs a first and a last month"},
 		{shared.CalendarYears(2017, 1), ""},
 		{period(2017, time.January, 2017, time.January), ""},
 		{period(2017, time.January, 2016, time.December), "period: ends 2016-12, before it starts 2017-01"},

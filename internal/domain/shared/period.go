@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
@@ -27,8 +28,12 @@ func ParseMonth(s string) (Month, error) {
 	return NewMonth(t.Year(), t.Month()), nil
 }
 
-// Validate rejects a period that ends before it starts.
+// Validate rejects a period with no first or last month, and one that ends
+// before it starts.
 func (p Period) Validate() error {
+	if p.From == (Month{}) || p.To == (Month{}) {
+		return errors.New("period: needs a first and a last month")
+	}
 	if p.Months() < 1 {
 		return fmt.Errorf("period: ends %s, before it starts %s", p.To, p.From)
 	}

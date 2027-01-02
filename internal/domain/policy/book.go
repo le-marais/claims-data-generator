@@ -105,10 +105,12 @@ func (s *BookSimulator) Simulate(src shared.RandomSource, startYear, years, init
 }
 
 // WrittenFor keeps the policies of a book that a run of the period holds:
-// those whose cover starts from 12 months before the period to its end, which
-// are the ones that can be in force in it. The book is simulated in whole
-// calendar years, so a period starting or ending mid-year leaves some out. The
-// rest keep their order and IDs, so the IDs need not start at 1.
+// those whose cover starts from 12 months before the period to its end. Cover
+// is 365 days, so no policy starting earlier or later can be in force in it,
+// though one starting on the first kept day can end the day before it starts.
+// The book is simulated in whole calendar years, so a period starting or ending
+// mid-year leaves some out. The rest keep their order and IDs, so the IDs need
+// not start at 1.
 func WrittenFor(book []Policy, p shared.Period) []Policy {
 	first, last := p.From.Add(-12).Start(), p.To.End()
 	var kept []Policy

@@ -146,6 +146,41 @@ func TestEarnedPremiumByYearIsTheMonthlySumsRolledUp(t *testing.T) {
 	}
 }
 
+// A part year holds the premium earned in its own calendar months: the split is
+// by calendar year, never by 12 months from the period's start. The policy earns
+// a dollar a day from 1 October 1998, so each figure is a day count.
+func TestEarnedPremiumByYearSplitsByCalendarYear(t *testing.T) {
+	policies := []policy.Policy{dollarADayPolicy()}
+	for _, tc := range []struct {
+		name   string
+		period shared.Period
+		want   []float64
+	}{
+		{
+			"one month either side of a year end",
+			shared.Period{From: shared.NewMonth(1998, time.December), To: shared.NewMonth(1999, time.January)},
+			[]float64{31, 31},
+		},
+		{
+			"a July start", // October to December, then January to June
+			shared.Period{From: shared.NewMonth(1998, time.July), To: shared.NewMonth(1999, time.June)},
+			[]float64{31 + 30 + 31, 31 + 28 + 31 + 30 + 31 + 30},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := triangle.EarnedPremiumByYear(policies, tc.period)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d years, want %d", len(got), len(tc.want))
+			}
+			for i := range tc.want {
+				if !approx(got[i], tc.want[i]) {
+					t.Errorf("year %d = %v, want %v", tc.period.StartYear()+i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
 func TestOriginBasisValidate(t *testing.T) {
 	for _, b := range []triangle.OriginBasis{triangle.AccidentMonth, triangle.UnderwritingMonth} {
 		if err := b.Validate(); err != nil {
