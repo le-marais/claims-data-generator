@@ -55,7 +55,9 @@ A run covers a period of whole months, from `--from` to `--to`, both included: J
 - the claims occurring in the period, each followed to closure, however long after the period that is;
 - premium and exposure earned or written in the period's months.
 
-So two periods that touch the same calendar years, with the same changes over time, hold the same policies and claims in the months they share. Claim and transaction IDs, numbered within the period, can differ. The initial book size is the number of policies, or fleets, written in the first calendar year, even when the period starts part way through it. In the diagrams below, the window is those calendar years. Yearly figures are for calendar years, and a part year is labelled with its months, such as `2026 (Jan-Sep)`. A book with annual binders needs whole calendar years, January to December.
+A book with annual binders is not cut like this. It keeps every policy written, the warm-up year included, and every claim occurring from the first calendar year to the last cover expiry, so both run on past the period. Its monthly grid and exposure still have origin months in the period only. On the binder basis an origin is a binder year, so a year's origin holds its binders' policies and claims that fall after the period too.
+
+So two periods that touch the same calendar years, with the same changes over time, hold the same policies and claims in the months they share. Claim and transaction IDs, numbered within the period, can differ. The initial book size is the number of policies, or fleets, written in the first calendar year, even when the period starts part way through it. In the diagrams below, the window is those calendar years, extended on a binder book to the last cover expiry. Yearly figures are for calendar years, and a part year is labelled with its months, such as `2026 (Jan-Sep)`. A book with annual binders needs whole calendar years, January to December.
 
 ### Policy book and premium
 
@@ -99,7 +101,7 @@ flowchart TD
     priced --> premium
 ```
 
-Each year's book size is the previous year's size times a growth factor times random noise, so the book trends upward but can shrink in individual years. The size counts fleets: without a `fleet` block (the personal preset) each fleet is one policy, and with one (the commercial preset) a fleet is one contract, written first, and each of its vehicles is then a policy drawn around the fleet's values. A fleet sets the level of its vehicles' sums insured and risk, and `spread` is what is left between the vehicles of one fleet; the fleet risk factor makes its vehicles' claim frequencies move together. The book starts with a warm-up underwriting year before the window, so the first accident year has a full book in force instead of one ramping up from nothing; only its claims that occur inside the window are kept. Premium is the insurer's assumed loss cost divided by `target_loss_ratio`, independent of the claims model that generates experience. `adequacy_volatility` makes each underwriting year's rates miss the target by a random factor, as in an underwriting cycle. The target sets premium, not experience: the realized loss ratio lands around the target rather than on it, moved by claim sampling, the simulated inflation path, and any gap between the pricing and claims assumptions.
+Each year's book size is the previous year's size times a growth factor times random noise, so the book trends upward but can shrink in individual years. The size counts fleets: without a `fleet` block (the personal preset) each fleet is one policy, and with one (the commercial preset) a fleet is one contract, written first, and each of its vehicles is then a policy drawn around the fleet's values. A fleet sets the level of its vehicles' sums insured and risk, and `spread` is what is left between the vehicles of one fleet; the fleet risk factor makes its vehicles' claim frequencies move together. The book starts with a warm-up underwriting year before the first calendar year, so the first accident year has a full book in force instead of one ramping up from nothing. Its claims, like any other policy's, are kept when they occur in the period (on a binder book, from the first calendar year on). Premium is the insurer's assumed loss cost divided by `target_loss_ratio`, independent of the claims model that generates experience. `adequacy_volatility` makes each underwriting year's rates miss the target by a random factor, as in an underwriting cycle. The target sets premium, not experience: the realized loss ratio lands around the target rather than on it, moved by claim sampling, the simulated inflation path, and any gap between the pricing and claims assumptions.
 
 ### Claim events
 
@@ -400,7 +402,7 @@ Cells are **incremental**, not cumulative - the movement in that development
 month - so they aggregate up by simple addition: sum cells into quarters or
 years, or take a running sum along a row for the cumulative triangle. Development
 months are numbered from 1, where 1 is the origin month itself, and run to full
-runoff, so the file includes development after the run window ends. With
+runoff, so the file includes development after the period ends. With
 `--valuation-date` it holds only the rows where `origin_month + dev_month - 1`
 is at or before the valuation month. Every cell is written, zeros included, so the
 grid's extent is explicit.
@@ -426,12 +428,14 @@ these two files only: the annual triangles and the
 realism check stay on the accident basis, because the Schedule P reference data
 is an accident-year presentation.
 
-On the underwriting basis, exposure is written in full at inception while the
-claim occurrences scored against it stop at the run window's end, so the final
-twelve origin months carry a full policy-year of premium against a fraction of
+On the underwriting basis, a policy incepting before the period has no origin
+month, so neither its premium nor its claims appear. Exposure is written in full
+at inception while the claim occurrences scored against it stop at the period's
+last month, so the final twelve origin months carry a full policy-year of premium against a fraction of
 a policy-year of claims and read as immature by construction. The accident
 basis does not have this asymmetry: exposure and claims are both truncated the
-same way at the end of the window.
+same way at the period's last month. A book with annual binders keeps its claims
+after the period, so its underwriting basis is not cut short in this way.
 
 ### Valuation date
 

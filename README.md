@@ -70,7 +70,9 @@ to the reserves standard methods would set.
   policies written.
 - **Factor** - the level compared with no change. 1 is no change, 1.5 is half as
   much again, 0.5 is half and 0 is none. The browser accepts up to 100.
-- **From** - the month the change starts. It must be inside the period.
+- **From** - the month the change starts. It must be inside the period. When you
+  change the run's **To**, every change on the page moves by as many months,
+  including months you typed.
 - **Over months** - how long the level takes to reach the factor. 0 means at
   once.
 
@@ -120,8 +122,8 @@ Below these are the figures by accident year and the triangle with its factors.
 Amounts are gross of recoveries.
 
 The methods are applied mechanically, with no judgement. There is no tail
-factor, no trend and no on-levelling, so the oldest accident year is treated as
-fully developed. One run is partly luck: try another seed before trusting a
+factor, so the oldest accident year is treated as fully developed. There is also
+no trend and no on-levelling. One run is partly luck: try another seed before trusting a
 small difference. [docs/model.md](docs/model.md#projected-vs-actual) gives the
 formulas and limits.
 
@@ -165,8 +167,8 @@ personal book: own damage and weather are 71% of its gross paid, and 54% of the
 commercial book's.
 
 **The injury surge demo** raises third-party injury claim frequency from x1.0 to
-x2.5 through the second-to-last year of the run, and holds it there in the last.
-On the default period that is January to December 2025. The surge is counted back
+x2.5 over the 12 months before the run's last 12 months, and holds it there to
+the end. On the default period the rise is January to December 2025. The surge is counted back
 from the end of the period, so it follows the period you choose, which must be at
 least 24 months. Claims inflation, pricing inflation and the summer holiday are off,
 weather falls all year, and own damage, property damage and weather settle more
@@ -185,6 +187,11 @@ like `2026 (Jan-Sep)`.
 | `transactions.csv` | transaction | claim, date, type (`ESTIMATE`, `PAYMENT`, `SALVAGE`, `SUBROGATION`) and amount. Rows are grouped by claim, not in date order |
 | `triangles.csv` | origin month and development month | **incremental** paid, paid net of recoveries, incurred, and reported claim count |
 | `exposure.csv` | origin month | premium, exposure in policy-years, policy count |
+
+A book with annual binders, such as `data/property.yaml`, runs whole calendar
+years only and is not cut to the period. Its `policies.csv` and `claims.csv`
+also hold policies and claims after the period ends. `triangles.csv` and
+`exposure.csv` still have origin months up to the period's last month only.
 
 `ESTIMATE` rows are movements in the outstanding case estimate, so a claim's
 outstanding case is their running sum.
