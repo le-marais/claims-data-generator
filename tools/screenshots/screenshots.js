@@ -1,6 +1,6 @@
 "use strict";
 // Regenerates the README UI screenshots against a running claimsgen UI.
-// Usage: `claimsgen ui --port 8093` in one shell, then `npm install &&
+// Usage: `claimsgen ui --port 8093 --no-open` in one shell, then `npm install &&
 // node screenshots.js` here. Requires a local Chrome install, or Firefox with
 // CLAIMSGEN_BROWSER=firefox. CHROME_PATH or FIREFOX_PATH names a browser
 // installed somewhere else.

@@ -24,19 +24,19 @@ from it.
 
 ## Quickstart
 
-You need [Go](https://go.dev/dl/) 1.26 or later. There are no prebuilt binaries
+You need [Go](https://go.dev/dl/) 1.26 or later. There is no release to download
 yet.
 
 ```
-git clone https://github.com/le-marais/claims-data-generator.git
-cd claims-data-generator
+git clone https://github.com/le-marais/claimsgen.git
+cd claimsgen
 go build ./cmd/claimsgen
-./claimsgen ui
+./claimsgen
 ```
 
-Open `http://127.0.0.1:8080`, choose a preset and hit Generate, then
+Your browser opens on the claimsgen page. Choose a preset and hit Generate, then
 [tune the simulation](#tune-a-simulation). On Windows the program is
-`claimsgen.exe`.
+`claimsgen.exe`, and double-clicking it does the same.
 
 To write the files from the command line instead:
 
@@ -252,7 +252,11 @@ as `data/property.yaml`, do not support a valuation date yet.
 
 ## Browser page
 
-`./claimsgen ui` serves a page on your machine only (`--port` changes the port).
+`./claimsgen`, or `./claimsgen ui`, serves a page on your machine only and opens
+it in your browser. It uses port 8080, or a free port when that is taken;
+`--port` chooses one, and `--no-open` leaves the browser alone. Close the window
+or press Ctrl+C to stop it.
+
 It describes each preset, lets you choose the period, edit every parameter and
 add changes over time, and shows per-year results, development triangles,
 distributions and projected vs actual. Download CSVs saves the same five files
@@ -317,11 +321,17 @@ node --test tools/ui-tests/*.test.js
 ```
 
 CI runs these, gofmt and `govulncheck` on every pull request. To regenerate the
-screenshots, start the page on port 8093, then run `npm install` and
+screenshots, start the page with `claimsgen ui --port 8093 --no-open`, then run `npm install` and
 `node screenshots.js` in `tools/screenshots`. It drives Chrome; set
 `CLAIMSGEN_BROWSER=firefox` to use Firefox. Contributors should keep the living
 docs in `docs/` current in the same pull request as a change: see "Living docs"
 in `AGENTS.md`.
+
+Pushing a version tag such as `v0.1.0` publishes a release. CI runs the checks,
+builds every download with `tools/release/build.sh`, runs each one on the system
+it is for, and checks that they all write the same files. A tag with a hyphen,
+such as `v0.1.0-rc1`, publishes a trial release. A pull request does all of it
+except publish.
 
 ## Licence and data source
 
