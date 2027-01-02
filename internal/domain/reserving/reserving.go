@@ -10,7 +10,8 @@ import (
 
 // Data is what the methods see at a valuation date. The triangles are
 // cumulative and share one shape: row i has one cell fewer than row i-1, and
-// the last row, the valuation year, has one cell.
+// the last row, the valuation year, has one cell. Premium holds one value per
+// accident year.
 type Data struct {
 	Paid     [][]float64
 	Incurred [][]float64

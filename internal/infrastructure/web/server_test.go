@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/reserving"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
@@ -896,5 +897,137 @@ func TestCheckOnAPeriodWithPartYears(t *testing.T) {
 	rec := do(t, newTestServer(t), "POST", "/api/check", body)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "whole calendar year") {
 		t.Errorf("no whole year: status = %d, body = %s; want a 400", rec.Code, rec.Body.String())
+	}
+}
+
+type projectionResponse struct {
+	Valuation string   `json:"valuation"`
+	Years     []string `json:"years"`
+	Ages      []int    `json:"ages"`
+	Covers    []struct {
+		Section        string    `json:"section"`
+		Unavailable    string    `json:"unavailable"`
+		LatestPaid     []float64 `json:"latest_paid"`
+		LatestIncurred []float64 `json:"latest_incurred"`
+		Actual         []float64 `json:"actual"`
+		ActualReserve  float64   `json:"actual_reserve"`
+		Methods        []struct {
+			ID          string    `json:"id"`
+			Unavailable string    `json:"unavailable"`
+			Ultimates   []float64 `json:"ultimates"`
+			Reserve     float64   `json:"reserve"`
+			Factors     []float64 `json:"factors"`
+			PartFactors []float64 `json:"part_factors"`
+			LossRatio   *float64  `json:"loss_ratio"`
+		} `json:"methods"`
+	} `json:"covers"`
+}
+
+// generatedProjection is the projection of a /api/generate response.
+func generatedProjection(t *testing.T, body map[string]any) json.RawMessage {
+	t.Helper()
+	rec := do(t, newTestServer(t), "POST", "/api/generate", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Projection json.RawMessage `json:"projection"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	return resp.Projection
+}
+
+// The projection endpoint at the period's last month is what a generate
+// response carries, and the origin basis makes no difference to it.
+func TestProjectionMatchesTheGenerateResponse(t *testing.T) {
+	want := generatedProjection(t, generateBody(t))
+
+	var got projectionResponse
+	if err := json.Unmarshal(want, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Valuation != "1999-12" || !reflect.DeepEqual(got.Years, []string{"1998", "1999"}) || !reflect.DeepEqual(got.Ages, []int{12, 24}) {
+		t.Errorf("valuation %q, years %v, ages %v", got.Valuation, got.Years, got.Ages)
+	}
+	if len(got.Covers) < 2 || got.Covers[0].Section != "" {
+		t.Fatalf("covers = %+v, want the whole book then the sections", got.Covers)
+	}
+	methods := got.Covers[0].Methods
+	var ids []string
+	for _, m := range methods {
+		ids = append(ids, m.ID)
+		if capeCod := strings.HasSuffix(m.ID, "cape_cod"); capeCod != (m.LossRatio != nil) {
+			t.Errorf("%s: loss_ratio = %v", m.ID, m.LossRatio)
+		}
+		if len(m.Ultimates) != 2 || len(m.Factors) != 1 || len(m.PartFactors) != 1 {
+			t.Errorf("%s: %d ultimates, %d factors, %d part factors", m.ID, len(m.Ultimates), len(m.Factors), len(m.PartFactors))
+		}
+	}
+	if want := []string{"paid_chain_ladder", "incurred_chain_ladder", "paid_cape_cod", "incurred_cape_cod"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("methods = %v, want %v", ids, want)
+	}
+
+	body := generateBody(t)
+	body["valuation_date"] = "1999-12-31"
+	rec := do(t, newTestServer(t), "POST", "/api/projection", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Equal(rec.Body.Bytes(), want) {
+		t.Errorf("/api/projection = %s, want the generate response's %s", rec.Body.String(), want)
+	}
+
+	underwriting := generateBody(t)
+	underwriting["origin_basis"] = "underwriting"
+	if got := generatedProjection(t, underwriting); !bytes.Equal(got, want) {
+		t.Errorf("underwriting basis = %s, want %s", got, want)
+	}
+}
+
+// A cover with no result says why, with empty lists rather than null.
+func TestProjectionWithNoResult(t *testing.T) {
+	body := generateBody(t)
+	body["valuation_date"] = "1998-06-30"
+	rec := do(t, newTestServer(t), "POST", "/api/projection", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "null") {
+		t.Errorf("body = %s, want no null", rec.Body.String())
+	}
+	var got projectionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range got.Covers {
+		if c.Unavailable != reserving.ErrNoFullYear.Error() || c.LatestPaid == nil || c.Methods == nil {
+			t.Errorf("cover %+v, want the reason and empty lists", c)
+		}
+	}
+}
+
+func TestProjectionRejectsABadRequest(t *testing.T) {
+	for name, c := range map[string]struct {
+		date, want string
+	}{
+		"no date":    {"", "valuation date"},
+		"not a date": {"1999-12", "valuation date"},
+		"mid-month":  {"1999-06-15", "month end"},
+		"before":     {"1997-12-31", "before the first month"},
+		"after":      {"2000-01-31", "after the last month"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := generateBody(t)
+			// A run this large would fail on its size, so the date's
+			// message shows it was checked first.
+			body["initial_book_size"] = 50_000_000
+			body["valuation_date"] = c.date
+			rec := do(t, newTestServer(t), "POST", "/api/projection", body)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.want) {
+				t.Errorf("status = %d, body = %s; want a 400 mentioning %q", rec.Code, rec.Body.String(), c.want)
+			}
+		})
 	}
 }

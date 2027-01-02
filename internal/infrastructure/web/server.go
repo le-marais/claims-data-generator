@@ -67,6 +67,7 @@ func NewServer() *Server {
 	s.mux.HandleFunc("GET /api/references", s.handleReferences)
 	s.mux.HandleFunc("POST /api/generate", s.handleGenerate)
 	s.mux.HandleFunc("POST /api/check", s.handleCheck)
+	s.mux.HandleFunc("POST /api/projection", s.handleProjection)
 	s.mux.HandleFunc("POST /api/download", s.handleDownload)
 
 	staticRoot, err := fs.Sub(staticFS, "static")
@@ -269,7 +270,52 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag))
+	projection, err := application.ProjectReserves(res.ds, res.line, res.period, res.period.To)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag, projection))
+}
+
+// projectionRequest is a run and the month end to value it at.
+type projectionRequest struct {
+	generateRequest
+	ValuationDate string `json:"valuation_date"`
+}
+
+// handleProjection regenerates a run and applies the reserving methods to it
+// as at the valuation date, which is checked before the run is generated.
+func (s *Server) handleProjection(w http.ResponseWriter, r *http.Request) {
+	var req projectionRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	date, err := shared.ParseDate(req.ValuationDate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
+		return
+	}
+	period, err := req.period()
+	if err == nil {
+		err = application.CheckProjectionDate(date, period)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, rerr := generate(r.Context(), req.generateRequest)
+	if rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	projection, err := application.ProjectReserves(res.ds, res.line, res.period, date.Month())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, projectionView(projection))
 }
 
 // handleCheck regenerates a run and compares it with the reference the

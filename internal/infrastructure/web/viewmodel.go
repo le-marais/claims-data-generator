@@ -30,6 +30,7 @@ type generateResponseJSON struct {
 	Summary       summaryJSON       `json:"summary"`
 	Triangles     trianglesJSON     `json:"triangles"`
 	Distributions distributionsJSON `json:"distributions"`
+	Projection    projectionJSON    `json:"projection"`
 }
 
 type runInfoJSON struct {
@@ -91,6 +92,40 @@ type binJSON struct {
 	Count int     `json:"count"`
 }
 
+// projectionJSON is what the reserving methods would have set at a valuation
+// month beside what the claims went on to cost. Amounts are in dollars.
+type projectionJSON struct {
+	Valuation string   `json:"valuation"`
+	Years     []string `json:"years"`
+	// Ages are months from 1 January, one per development column.
+	Ages []int `json:"ages"`
+	// Covers holds the whole book, with an empty section, then each section.
+	Covers []coverJSON `json:"covers"`
+}
+
+// coverJSON is one cover's projection. When Unavailable says why there is
+// none, its lists are empty.
+type coverJSON struct {
+	Section        string       `json:"section"`
+	Unavailable    string       `json:"unavailable"`
+	LatestPaid     []float64    `json:"latest_paid"`
+	LatestIncurred []float64    `json:"latest_incurred"`
+	Actual         []float64    `json:"actual"`
+	ActualReserve  float64      `json:"actual_reserve"`
+	Methods        []methodJSON `json:"methods"`
+}
+
+type methodJSON struct {
+	ID          string    `json:"id"`
+	Unavailable string    `json:"unavailable"`
+	Ultimates   []float64 `json:"ultimates"`
+	Reserve     float64   `json:"reserve"`
+	Factors     []float64 `json:"factors"`
+	PartFactors []float64 `json:"part_factors"`
+	// LossRatio is Cape Cod's, and null for chain ladder or with no result.
+	LossRatio *float64 `json:"loss_ratio"`
+}
+
 // realismJSON is the outcome of an optional realism check.
 type realismJSON struct {
 	// Reference describes what the run was compared with.
@@ -133,7 +168,7 @@ type checkJSON struct {
 	Within bool    `json:"within"`
 }
 
-func buildResponse(req generateRequest, ds application.Dataset, ag application.Aggregates) generateResponseJSON {
+func buildResponse(req generateRequest, ds application.Dataset, ag application.Aggregates, projection application.ReserveProjection) generateResponseJSON {
 	return generateResponseJSON{
 		Run: runInfoJSON{
 			LOB:             req.Params.Name,
@@ -153,6 +188,7 @@ func buildResponse(req generateRequest, ds application.Dataset, ag application.A
 			Incurred: triangleView(ag.Annual.Incurred, ag.Period),
 		},
 		Distributions: distributionsView(application.ComputeDistributions(ds)),
+		Projection:    projectionView(projection),
 	}
 }
 
@@ -214,6 +250,46 @@ func histogramView(h application.Histogram) histogramJSON {
 		bins[i] = binJSON{Lo: b.Lo, Hi: b.Hi, Count: b.Count}
 	}
 	return histogramJSON{Bins: bins}
+}
+
+func projectionView(p application.ReserveProjection) projectionJSON {
+	covers := make([]coverJSON, len(p.Covers))
+	for i, c := range p.Covers {
+		covers[i] = coverView(c)
+	}
+	return projectionJSON{Valuation: p.Valuation.String(), Years: p.Years, Ages: p.Ages, Covers: covers}
+}
+
+func coverView(c application.CoverProjection) coverJSON {
+	p := c.Projection
+	methods := make([]methodJSON, len(p.Methods))
+	for i, m := range p.Methods {
+		methods[i] = methodJSON{
+			ID:          m.ID,
+			Unavailable: m.Unavailable,
+			Ultimates:   list(m.Ultimates),
+			Reserve:     m.Reserve,
+			Factors:     list(m.Factors),
+			PartFactors: list(m.PartFactors),
+		}
+		if m.Unavailable == "" && (m.ID == "paid_cape_cod" || m.ID == "incurred_cape_cod") {
+			methods[i].LossRatio = &m.LossRatio
+		}
+	}
+	return coverJSON{
+		Section:        c.Section,
+		Unavailable:    c.Unavailable,
+		LatestPaid:     list(p.LatestPaid),
+		LatestIncurred: list(p.LatestIncurred),
+		Actual:         list(p.Actual),
+		ActualReserve:  p.ActualReserve,
+		Methods:        methods,
+	}
+}
+
+// list makes a nil slice encode as [] rather than null.
+func list(values []float64) []float64 {
+	return append([]float64{}, values...)
 }
 
 // finite replaces NaN/±Inf (reachable when no reference band exists) with 0 so
