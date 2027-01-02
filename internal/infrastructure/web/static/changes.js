@@ -31,6 +31,14 @@ function rowsFromPreset(changes, to) {
   }));
 }
 
+// The row the editor adds: a ramp over the last 12 months of the period, or from
+// its start when it is shorter. from is "" while it is half typed.
+function newRow(from, to) {
+  const start = shiftMonth(to, -11);
+  const clamped = from && monthsBetween(start, from) > 0 ? from : start;
+  return { target: "policies", factor: 1.5, from: clamped, months_before_end: 0, over_months: 12 };
+}
+
 // The rows moved by as many months as the period's last month moved.
 function shiftRows(rows, oldTo, newTo) {
   const months = monthsBetween(oldTo, newTo);
@@ -64,5 +72,5 @@ function changeProblem(rows, from, to) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { rowsFromPreset, shiftRows, changeProblem, changeTargetLabel, sectionLabel };
+  module.exports = { rowsFromPreset, newRow, shiftRows, changeProblem, changeTargetLabel, sectionLabel };
 }

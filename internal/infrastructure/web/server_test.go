@@ -584,7 +584,7 @@ func TestAllowsLocalOrigin(t *testing.T) {
 
 func TestServesStaticAssets(t *testing.T) {
 	srv := newTestServer(t)
-	for _, target := range []string{"/app.js", "/changes.js", "/months.js", "/style.css"} {
+	for _, target := range []string{"/app.js", "/changes.js", "/months.js", "/projection.js", "/style.css"} {
 		rec := do(t, srv, "GET", target, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s: status = %d, want 200", target, rec.Code)

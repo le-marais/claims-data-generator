@@ -200,7 +200,7 @@ summary { cursor: pointer; }
 .check-form fieldset label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .check-form fieldset .empty-note { margin: 8px 0 0; }
 #check-btn:disabled { opacity: 0.6; cursor: wait; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--grid); margin-bottom: 16px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--grid); margin-bottom: 16px; }
 .tabs button {
   background: none;
   border: none;
@@ -220,6 +220,36 @@ summary { cursor: pointer; }
 }
 .data-table th { color: var(--text-secondary); font-weight: 600; }
 .data-table tfoot th, .data-table tfoot td { font-weight: 600; border-top: 1px solid var(--baseline); border-bottom: none; }
+
+/* projected vs actual */
+.projection-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.projection-controls select {
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-1);
+  border: 1px solid var(--baseline);
+  border-radius: 6px;
+}
+#projection-result h3 { font-size: 13px; margin: 20px 0 8px; }
+#projection-result p, .projection-note { max-width: 640px; font-size: 13px; color: var(--text-secondary); margin: 8px 0; }
+#projection-result .toggle { margin-bottom: 8px; }
+/* The table of another month stays on screen while the chosen one is worked out. */
+#projection-result.pending { opacity: 0.45; }
+.data-table caption { text-align: left; font-size: 13px; color: var(--text-secondary); padding-bottom: 6px; }
+.projection-table { white-space: nowrap; }
+.projection-table th[scope="row"], .projection-table thead tr:first-child th:first-child { text-align: left; }
+.projection-table th[scope="colgroup"] { text-align: center; }
+.projection-table .no-result { text-align: left; color: var(--text-secondary); }
+.projection-table tfoot tr + tr th, .projection-table tfoot tr + tr td { border-top: none; }
 
 /* tooltip */
 .tooltip {
@@ -279,3 +309,10 @@ summary { cursor: pointer; }
 .toggle button.active { background: var(--series-1); color: #ffffff; border-color: var(--series-1); }
 .triangle-wrap { overflow-x: auto; }
 .triangle td { border-bottom: none; }
+
+/* On a narrow window the settings go above the results. */
+@media (max-width: 760px) {
+  .app { flex-direction: column; }
+  .config { width: auto; border-right: none; border-bottom: 1px solid var(--border); }
+  .run-bar, .download { flex-wrap: wrap; }
+}

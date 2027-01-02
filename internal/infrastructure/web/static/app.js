@@ -346,24 +346,33 @@ function showChanges() {
   if ($("#change-problem").textContent !== problem) $("#change-problem").textContent = problem;
 }
 
+// A row's month as it follows To: also one whose year is below 1000 only
+// because a mistyped To took it there, so that it comes back with To.
+function movableMonth(id) {
+  const month = chosenMonth(id);
+  return month === $(`#${id}`).dataset.movedTo ? month : completeMonth(id);
+}
+
 // A new complete To moves every row by as many months as it moved.
 function followTo() {
   const to = completeMonth("to");
   if (!to || to === rowsTo) return;
   const groups = [...$("#change-rows").children];
-  readChanges().forEach((row, i) => {
+  readChanges(movableMonth).forEach((row, i) => {
     if (!row.from) return;
-    const { year, number } = monthParts(shiftRows([row], rowsTo, to)[0].from);
+    const { from } = shiftRows([row], rowsTo, to)[0];
+    const { year, number } = monthParts(from);
     const id = `${groups[i].dataset.id}-from`;
     $(`#${id}-month`).value = String(number);
     $(`#${id}-year`).value = year;
+    $(`#${id}`).dataset.movedTo = from;
   });
   rowsTo = to;
 }
 
-// The new row is a ramp over the period's last year, for the user to adjust.
+// The new row is for the user to adjust.
 function addChange() {
-  const row = changeRow({ target: "policies", factor: 1.5, from: shiftMonth(rowsTo, -11), over_months: 12 });
+  const row = changeRow(newRow(completeMonth("from"), rowsTo));
   $("#change-rows").append(row);
   showChanges();
   row.querySelector("select").focus();
@@ -415,6 +424,11 @@ let inFlight = null; // AbortController for the run in progress, if any
 // same seed and parameters reproduce the run byte for byte, so the server
 // keeps nothing between the two.
 let shownRun = null;
+// The request behind the results on screen before those, for the projection's
+// comparison. Only a run that succeeds moves it on.
+let lastRun = null;
+// The projections fetched for each of them, by valuation month.
+const projections = new WeakMap();
 
 async function generate(event) {
   event.preventDefault();
@@ -446,7 +460,9 @@ async function generate(event) {
       body: JSON.stringify(body),
       signal: inFlight.signal,
     });
+    lastRun = shownRun;
     shownRun = body;
+    projections.set(body, { [run.projection.valuation]: run.projection });
     renderResults(run);
     markStale(false);
   } catch (e) {
@@ -507,6 +523,7 @@ function renderResults(run) {
   renderSummary(run.summary);
   renderTriangles(run.triangles);
   renderDistributions(run.distributions);
+  resetProjection(run.projection.valuation);
   resetCheck();
   $("#preset-overview").open = false;
 }
@@ -750,6 +767,304 @@ function histogramCard(title, hist, formatX) {
   return card;
 }
 
+// Projected vs actual tab -----------------------------------------------------
+
+const METHOD_LABELS = {
+  paid_chain_ladder: "Paid chain ladder",
+  incurred_chain_ladder: "Incurred chain ladder",
+  paid_cape_cod: "Paid Cape Cod",
+  incurred_cape_cod: "Incurred Cape Cod",
+};
+
+// exceptZero signs a difference, and keeps one that rounds to 0 from showing
+// as -0.0.
+const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+const fmtMillions = new Intl.NumberFormat("en-US", { ...oneDecimal, signDisplay: "negative" });
+const fmtMillionsDiff = new Intl.NumberFormat("en-US", { ...oneDecimal, signDisplay: "exceptZero" });
+const fmtShare = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" });
+const fmtShareFull = new Intl.NumberFormat("en-US", { style: "percent", ...oneDecimal, signDisplay: "exceptZero" });
+const fmtUSD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0, signDisplay: "negative" });
+const fmtUSDDiff = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0, signDisplay: "exceptZero" });
+
+let projectionMonth = ""; // the valuation month of the tables on screen
+let projectionBasis = "paid"; // the triangle on screen
+let valuing = null; // AbortController of the newest choice of month
+
+// A new run replaces the tables, at its last month to begin with. The controls
+// keep the month and cover chosen before if the run still has them.
+function resetProjection(valuation) {
+  projectionMonth = valuation;
+  refillSelect($("#projection-month"),
+    monthList(shownRun.from, shownRun.to).map((month) => new Option(monthName(month), month)), valuation);
+  refillSelect($("#projection-cover"),
+    [new Option("Whole book", ""), ...shownRun.params.claims.sections.map((s) => new Option(sectionLabel(s.name), s.name))], "");
+  renderProjection();
+  valueAt($("#projection-month").value);
+}
+
+function refillSelect(select, options, fallback) {
+  const chosen = select.value;
+  select.replaceChildren(...options);
+  select.value = options.some((o) => o.value === chosen) ? chosen : fallback;
+}
+
+// Shows the run on screen, and the last run beside it, valued at the month,
+// asking the server for what has not been fetched yet. The newest choice wins,
+// whether it is another month or a new run. A failure leaves the tables as
+// they are, and puts the control back to their month.
+async function valueAt(month) {
+  valuing?.abort();
+  const choice = new AbortController();
+  valuing = choice;
+  $("#projection-error").hidden = true;
+  const missing = [shownRun, lastRun].filter((run) => run && coversMonth(run, month) && !projections.get(run)[month]);
+  try {
+    if (missing.length) {
+      showValuing(`Valuing at ${monthName(month)}…`);
+      await Promise.all(missing.map((run) => fetchProjection(run, month, choice.signal)));
+      if (choice !== valuing) return;
+    }
+    projectionMonth = month;
+    renderProjection();
+  } catch (e) {
+    if (choice !== valuing) return;
+    choice.abort(); // the other run's answer is no longer wanted
+    $("#projection-month").value = projectionMonth;
+    $("#projection-error").textContent = `Valuing at ${monthName(month)} failed: ${e.message}`;
+    $("#projection-error").hidden = false;
+  }
+  showValuing("");
+}
+
+function showValuing(text) {
+  $("#projection-status").textContent = text;
+  $("#projection-result").classList.toggle("pending", text !== "");
+}
+
+const coversMonth = (run, month) => monthsBetween(run.from, month) >= 0 && monthsBetween(month, run.to) >= 0;
+
+async function fetchProjection(run, month, signal) {
+  projections.get(run)[month] = await fetchJSON("/api/projection", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...run, valuation_date: monthEnd(month) }),
+    signal,
+  });
+}
+
+function renderProjection() {
+  tooltip.hidden = true; // the cell it describes is about to go
+  const projection = projections.get(shownRun)[projectionMonth];
+  const last = lastRun && projections.get(lastRun)[projectionMonth];
+  const cover = projection.covers.find((c) => c.section === $("#projection-cover").value);
+  const name = cover.section ? sectionLabel(cover.section) : "Whole book";
+  const parts = [];
+  if (cover.unavailable) {
+    parts.push(paragraph(`No result for ${monthName(projectionMonth)}: ${cover.unavailable}.`));
+  } else {
+    parts.push(reserveTable(cover, last, `${name} at ${monthName(projectionMonth)}, $m`));
+  }
+  if (lastRun) {
+    const changes = describeChanges(lastRun, shownRun, fieldGroups);
+    parts.push(paragraph(changes.length
+      ? `Changed since the last run: ${changes.join("; ")}`
+      : "No settings changed since the last run."));
+  }
+  if (!cover.unavailable) {
+    parts.push(
+      subheading("By accident year"),
+      accidentYearTable(cover, projection.years),
+      paragraph(lossRatioText(cover)),
+      subheading("Development and factors"),
+      ...developmentParts(cover, projection),
+    );
+  }
+  $("#projection-result").replaceChildren(...parts);
+}
+
+function paragraph(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  return p;
+}
+
+function subheading(text) {
+  const h = document.createElement("h3");
+  h.textContent = text;
+  return h;
+}
+
+// A header cell a screen reader can tie to its row, column or columns.
+function scoped(scope, text, tip) {
+  const el = th(text, tip);
+  el.scope = scope;
+  return el;
+}
+
+function spanning(columns, text, tip) {
+  const el = scoped("colgroup", text, tip);
+  el.colSpan = columns;
+  return el;
+}
+
+// An empty table in a box that scrolls sideways when the window is narrow.
+function projectionTable(caption) {
+  const wrap = document.createElement("div");
+  wrap.className = "triangle-wrap";
+  const table = document.createElement("table");
+  table.className = "data-table projection-table";
+  table.createCaption().textContent = caption;
+  wrap.append(table);
+  return { wrap, table };
+}
+
+// Each method's reserve against the actual. Differences are reserve less
+// actual throughout, so a negative one is a reserve that falls short.
+function reserveTable(cover, last, caption) {
+  const { wrap, table } = projectionTable(caption);
+  table.createTHead().insertRow().append(
+    scoped("col", "Method"),
+    scoped("col", "Reserve", "The method's ultimate less gross paid to date."),
+    scoped("col", "Actual", "What the claims that had occurred by then went on to cost, less gross paid to date."),
+    spanning(2, "Difference", "Reserve less actual, and as a share of the actual."),
+    scoped("col", "Last run", "The same difference as a share of the actual, in the run shown before this one. Blank when that run has no result at this month and cover."),
+  );
+  const body = table.createTBody();
+  const amount = (row, text, full) => {
+    const td = row.insertCell();
+    td.textContent = text;
+    attachTooltip(td, [full]);
+  };
+  for (const m of cover.methods) {
+    const row = body.insertRow();
+    row.append(scoped("row", METHOD_LABELS[m.id]));
+    if (m.unavailable) {
+      const td = row.insertCell();
+      td.colSpan = 4;
+      td.className = "no-result";
+      td.textContent = `No result: ${m.unavailable}.`;
+    } else {
+      const difference = m.reserve - cover.actual_reserve;
+      amount(row, fmtMillions.format(m.reserve / 1e6), fmtUSD.format(m.reserve));
+      amount(row, fmtMillions.format(cover.actual_reserve / 1e6), fmtUSD.format(cover.actual_reserve));
+      amount(row, fmtMillionsDiff.format(difference / 1e6), fmtUSDDiff.format(difference));
+      const share = errorShare(m.reserve, cover.actual_reserve);
+      if (share === null) row.insertCell().textContent = "-";
+      else amount(row, fmtShare.format(share), `${fmtShareFull.format(share)} of the actual`);
+    }
+    const previous = previousError(last, cover.section, m.id);
+    if (previous === null) row.insertCell();
+    else amount(row, fmtShare.format(previous), `${fmtShareFull.format(previous)} of the actual`);
+  }
+  return wrap;
+}
+
+// Whole dollars by accident year: the amounts to date, and what each method
+// and the simulation bring them to.
+function accidentYearTable(cover, years) {
+  const { wrap, table } = projectionTable("Gross of recoveries, in dollars");
+  const head = table.createTHead();
+  const year = scoped("col", "Accident year");
+  year.rowSpan = 2;
+  head.insertRow().append(year, spanning(2, "Latest"), spanning(cover.methods.length + 1, "Ultimate"));
+  head.insertRow().append(...["Paid", "Incurred", ...cover.methods.map((m) => METHOD_LABELS[m.id]), "Actual"]
+    .map((text) => scoped("col", text)));
+  const columns = [cover.latest_paid, cover.latest_incurred,
+    ...cover.methods.map((m) => (m.unavailable ? null : m.ultimates)), cover.actual];
+  const fill = (row, label, value) => {
+    row.append(scoped("row", label));
+    for (const column of columns) row.insertCell().textContent = column ? fmtMoney.format(value(column)) : "n/a";
+  };
+  const body = table.createTBody();
+  years.forEach((label, i) => fill(body.insertRow(), label, (column) => column[i]));
+  fill(table.createTFoot().insertRow(), "Total", (column) => column.reduce((sum, v) => sum + v, 0));
+  return wrap;
+}
+
+function lossRatioText(cover) {
+  const ratio = (id) => cover.methods.find((m) => m.id === id).loss_ratio?.toFixed(3) ?? "n/a";
+  return `Cape Cod loss ratio: paid ${ratio("paid_cape_cod")}, incurred ${ratio("incurred_cape_cod")}.`;
+}
+
+// The triangle with its paid and incurred switch, and what the factors use.
+function developmentParts(cover, projection) {
+  const toggle = document.createElement("div");
+  toggle.className = "toggle";
+  let table = developmentTable(cover, projection);
+  for (const [basis, label] of [["paid", "Paid"], ["incurred", "Incurred"]]) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.dataset.basis = basis;
+    btn.addEventListener("click", () => {
+      projectionBasis = basis;
+      markBasis(toggle);
+      const next = developmentTable(cover, projection);
+      table.replaceWith(next);
+      table = next;
+    });
+    toggle.append(btn);
+  }
+  markBasis(toggle);
+  const notes = ["Each factor takes the age above it to the next."];
+  if (partMonths(projection)) {
+    notes.push(`The last accident year is developed with the ${partMonths(projection)} factors, and the others with the full years' factors.`);
+  }
+  if (monthParts(shownRun.from).number !== 1) {
+    notes.push(`${projection.years[0]} is left out of the factors and the Cape Cod loss ratios, as it has only part of its claims.`);
+  }
+  return [toggle, table, paragraph(notes.join(" "))];
+}
+
+function markBasis(toggle) {
+  for (const btn of toggle.children) {
+    btn.classList.toggle("active", btn.dataset.basis === projectionBasis);
+    btn.setAttribute("aria-pressed", String(btn.dataset.basis === projectionBasis));
+  }
+}
+
+// The months a part valuation year holds, such as "Jan-Sep", or "" for a
+// whole one.
+function partMonths(projection) {
+  const { number } = monthParts(projection.valuation);
+  if (number === 12) return "";
+  return number === 1 ? MONTH_NAMES[0] : `${MONTH_NAMES[0]}-${MONTH_NAMES[number - 1]}`;
+}
+
+// The cumulative triangle read at the valuation month of every year, with its
+// age-to-age factors beneath.
+function developmentTable(cover, projection) {
+  const { ages, years } = projection;
+  const { wrap, table } = projectionTable(
+    `Cumulative ${projectionBasis}, gross of recoveries, valued at ${monthName(projection.valuation)}`);
+  const head = table.createTHead();
+  const year = scoped("col", "Accident year");
+  year.rowSpan = 2;
+  head.insertRow().append(year, spanning(ages.length, "Months from 1 January"));
+  head.insertRow().append(...ages.map((age) => scoped("col", String(age))));
+  const body = table.createTBody();
+  cover[projectionBasis].forEach((cells, i) => {
+    const row = body.insertRow();
+    row.append(scoped("row", years[i]));
+    for (const k of ages.keys()) {
+      const td = row.insertCell();
+      if (k >= cells.length) continue;
+      td.textContent = compact(cells[k]);
+      attachTooltip(td, [fmtUSD.format(cells[k]), `accident year ${years[i]}, at ${ages[k]} months`]);
+    }
+  });
+  const foot = table.createTFoot();
+  const method = cover.methods.find((m) => m.id === `${projectionBasis}_chain_ladder`);
+  const factorRow = (label, factors) => {
+    const row = foot.insertRow();
+    row.append(scoped("row", label));
+    for (const k of ages.keys()) row.insertCell().textContent = factors[k]?.toFixed(3) ?? "";
+  };
+  factorRow("Factor, full years", method.factors);
+  if (partMonths(projection)) factorRow(`Factor, ${partMonths(projection)} claims`, method.part_factors);
+  return wrap;
+}
+
 // Realism check tab -----------------------------------------------------------
 
 async function loadReferences() {
@@ -916,6 +1231,8 @@ $("#add-change").addEventListener("click", addChange);
 $("#params-details").addEventListener("invalid", () => { $("#params-details").open = true; }, true);
 $("#cancel-btn").addEventListener("click", () => inFlight?.abort());
 $("#download-btn").addEventListener("click", download);
+$("#projection-month").addEventListener("change", (e) => valueAt(e.target.value));
+$("#projection-cover").addEventListener("change", renderProjection);
 $("#check-form").addEventListener("submit", runCheck);
 $("#reset-params").addEventListener("click", () => {
   if (!preset) { showError("Preset failed to load — reload the page."); return; }

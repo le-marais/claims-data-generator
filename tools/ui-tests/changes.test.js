@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { rowsFromPreset, shiftRows, changeProblem, sectionLabel } =
+const { rowsFromPreset, newRow, shiftRows, changeProblem, sectionLabel } =
   require("../../internal/infrastructure/web/static/changes.js");
 
 // The surge demo's row as the preset serves it.
@@ -27,6 +27,15 @@ test("rowsFromPreset gives every row a real from month", () => {
   assert.deepEqual(rowsFromPreset([surge], "2026-12"),
     [{ target: "third_party_injury", factor: 2.5, from: "2025-01", months_before_end: 0, over_months: 12 }]);
   assert.equal(surge.from, "", "the preset is not altered");
+});
+
+test("newRow starts a year before the period ends, or with a shorter period", () => {
+  for (const [name, from, to, want] of [
+    ["a long period", "2017-01", "2026-12", "2026-01"],
+    ["a year", "2026-01", "2026-12", "2026-01"],
+    ["a short one", "2026-07", "2026-12", "2026-07"],
+    ["From half typed", "", "2026-12", "2026-01"],
+  ]) assert.equal(newRow(from, to).from, want, name);
 });
 
 test("shiftRows moves every row as far as To moved", () => {

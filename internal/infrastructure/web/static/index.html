@@ -58,16 +58,27 @@
           <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
         </div>
       </div>
-      <p class="run-note">The tabs below show the fully developed run: every claim runs to closure. To reserve it, download the data as at a month end, and keep the fully developed data to compare with.</p>
+      <p class="run-note">Projected vs actual values the run at a month end. The other tabs show it fully developed: every claim runs to closure. To reserve it yourself, download the data as at a month end, and keep the fully developed data to compare with.</p>
       <nav class="tabs" id="tabs">
         <button type="button" data-tab="summary" class="active">Summary</button>
         <button type="button" data-tab="triangles">Triangles</button>
         <button type="button" data-tab="distributions">Distributions</button>
+        <button type="button" data-tab="projection">Projected vs actual</button>
         <button type="button" data-tab="check">Realism check</button>
       </nav>
       <section id="tab-summary" class="tab-panel"></section>
       <section id="tab-triangles" class="tab-panel" hidden></section>
       <section id="tab-distributions" class="tab-panel" hidden></section>
+      <section id="tab-projection" class="tab-panel" hidden>
+        <div class="projection-controls">
+          <label>Valued at <select id="projection-month" title="The methods see only what was known at this month end."></select></label>
+          <label>Cover <select id="projection-cover"></select></label>
+          <span id="projection-status" role="status"></span>
+        </div>
+        <div id="projection-error" class="error-banner" role="alert" hidden></div>
+        <div id="projection-result"></div>
+        <p class="projection-note">These methods are applied mechanically, with no actuarial judgement. The actual is what this simulation's claims went on to cost, not a forecast of a real book. One run is partly luck: try another seed before trusting a small difference.</p>
+      </section>
       <section id="tab-check" class="tab-panel" hidden>
         <p class="check-intro">Optional. Compare this run's claims development and loss ratio with US insurers' published results (Schedule P, accident years 1998-2007). It is a sense check of your settings, not a requirement: a run can sit outside the range for good reasons.</p>
         <form id="check-form" class="check-form">
@@ -88,6 +99,7 @@
 <div id="tooltip" class="tooltip" hidden></div>
 <script src="months.js"></script>
 <script src="changes.js"></script>
+<script src="projection.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
