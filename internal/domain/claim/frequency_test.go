@@ -1,9 +1,7 @@
 package claim_test
 
 import (
-	"math"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -16,98 +14,20 @@ import (
 
 func day(y int, m time.Month, d int) shared.Date { return shared.NewDate(y, m, d) }
 
-func mustSchedule(t *testing.T, pts ...lob.FrequencyChange) *claim.FrequencySchedule {
+func point(y int, m time.Month, d int, factor float64) shared.SchedulePoint {
+	return shared.SchedulePoint{Date: day(y, m, d), Factor: factor}
+}
+
+// scheduled is a claim simulator whose one section carries the schedule.
+func scheduled(t *testing.T, p lob.ClaimParams, section int, pts ...shared.SchedulePoint) *claim.ClaimSimulator {
 	t.Helper()
-	s, err := claim.NewFrequencySchedule(pts)
-	if err != nil || s == nil {
-		t.Fatalf("schedule = %v, %v", s, err)
+	s, err := shared.NewSchedule(pts)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return s
-}
-
-func TestFrequencyScheduleFactor(t *testing.T) {
-	ramp := mustSchedule(t, lob.FrequencyChange{Date: "2006-01-01", Factor: 1}, lob.FrequencyChange{Date: "2006-12-31", Factor: 1.75})
-	jump := mustSchedule(t, lob.FrequencyChange{Date: "2006-01-01", Factor: 2})
-	cases := []struct {
-		name string
-		s    *claim.FrequencySchedule
-		d    shared.Date
-		want float64
-	}{
-		{"ramp before first", ramp, day(2005, 12, 31), 1},
-		{"ramp at first", ramp, day(2006, 1, 1), 1},
-		{"ramp midway", ramp, day(2006, 7, 1), 1 + 0.75*181/364},
-		{"ramp at last", ramp, day(2006, 12, 31), 1.75},
-		{"ramp after last", ramp, day(2007, 6, 1), 1.75},
-		{"jump before", jump, day(2005, 12, 31), 1},
-		{"jump at", jump, day(2006, 1, 1), 2},
-	}
-	for _, c := range cases {
-		if got := c.s.Factor(c.d); math.Abs(got-c.want) > 1e-12 {
-			t.Errorf("%s: Factor(%v) = %v, want %v", c.name, c.d, got, c.want)
-		}
-	}
-}
-
-func TestFrequencyScheduleSum(t *testing.T) {
-	jump := mustSchedule(t, lob.FrequencyChange{Date: "2006-01-01", Factor: 2})
-	if got := jump.Sum(day(2005, 12, 30), 4); got != 1+1+2+2 {
-		t.Errorf("Sum = %v, want 6", got)
-	}
-	leap := mustSchedule(t, lob.FrequencyChange{Date: "2004-01-01", Factor: 3})
-	if got := leap.Sum(day(2004, 2, 28), 3); got != 9 { // 28, 29 Feb, 1 Mar
-		t.Errorf("leap Sum = %v, want 9", got)
-	}
-}
-
-func TestFrequencySchedulePick(t *testing.T) {
-	// Factors 0, 0, 1, 3 over four days.
-	s := mustSchedule(t,
-		lob.FrequencyChange{Date: "2006-01-01", Factor: 0},
-		lob.FrequencyChange{Date: "2006-01-02", Factor: 0},
-		lob.FrequencyChange{Date: "2006-01-03", Factor: 1},
-		lob.FrequencyChange{Date: "2006-01-04", Factor: 3},
-	)
-	first := day(2006, 1, 1)
-	for u, want := range map[float64]int{0: 2, 0.24: 2, 0.26: 3, 0.999: 3} {
-		if got := s.Pick(first, 4, u); got != want {
-			t.Errorf("Pick(u=%v) = %d, want %d", u, got, want)
-		}
-	}
-}
-
-func TestNewFrequencySchedule(t *testing.T) {
-	pt := func(d string, f float64) lob.FrequencyChange { return lob.FrequencyChange{Date: d, Factor: f} }
-	cases := []struct {
-		name    string
-		pts     []lob.FrequencyChange
-		wantNil bool
-		wantErr bool
-	}{
-		{"nil", nil, true, false},
-		{"empty", []lob.FrequencyChange{}, true, false},
-		{"all ones", []lob.FrequencyChange{pt("2006-01-01", 1), pt("2006-06-01", 1)}, true, false},
-		{"zero factor", []lob.FrequencyChange{pt("2006-01-01", 0)}, false, false},
-		{"equal dates", []lob.FrequencyChange{pt("2006-01-01", 1), pt("2006-01-01", 2)}, false, true},
-		{"decreasing dates", []lob.FrequencyChange{pt("2006-02-01", 1), pt("2006-01-01", 2)}, false, true},
-		{"bad date", []lob.FrequencyChange{pt("01/02/2006", 2)}, false, true},
-		{"NaN", []lob.FrequencyChange{pt("2006-01-01", math.NaN())}, false, true},
-		{"Inf", []lob.FrequencyChange{pt("2006-01-01", math.Inf(1))}, false, true},
-		{"negative", []lob.FrequencyChange{pt("2006-01-01", -0.5)}, false, true},
-	}
-	for _, c := range cases {
-		s, err := claim.NewFrequencySchedule(c.pts)
-		if (err != nil) != c.wantErr || (s == nil) != (c.wantNil || c.wantErr) {
-			t.Errorf("%s: got %v, %v", c.name, s, err)
-		}
-	}
-}
-
-// withSchedule returns params whose section carries the schedule.
-func withSchedule(p lob.ClaimParams, section int, pts ...lob.FrequencyChange) lob.ClaimParams {
-	p.Sections = slices.Clone(p.Sections)
-	p.Sections[section].FrequencyChanges = pts
-	return p
+	schedules := make([]*shared.Schedule, len(p.Sections))
+	schedules[section] = s
+	return claim.NewClaimSimulator(p).WithSchedules(schedules)
 }
 
 // threeYearBook has policies starting through 1998 to 2000, so each calendar
@@ -134,9 +54,7 @@ func inYear(claims []claim.Claim, year int) int {
 func TestFrequencyIdentityScheduleMatchesNoSchedule(t *testing.T) {
 	book := fixedBook(3000, 20000, 300, 1.0)
 	plain := claim.NewClaimSimulator(params()).Simulate(random.NewSource(3), book)
-	ones := withSchedule(params(), ownDamage,
-		lob.FrequencyChange{Date: "1998-01-01", Factor: 1}, lob.FrequencyChange{Date: "1999-01-01", Factor: 1})
-	got := claim.NewClaimSimulator(ones).Simulate(random.NewSource(3), book)
+	got := scheduled(t, params(), ownDamage, point(1998, 1, 1, 1), point(1999, 1, 1, 1)).Simulate(random.NewSource(3), book)
 	if !reflect.DeepEqual(plain, got) {
 		t.Fatal("an all-ones schedule changed the claims")
 	}
@@ -146,7 +64,7 @@ func TestFrequencyJumpScalesOccurrences(t *testing.T) {
 	p := only(params(), ownDamage, 0.3)
 	book := threeYearBook(20000)
 	base := claim.NewClaimSimulator(p).WithWindow(1998, 3).Simulate(random.NewSource(4), book)
-	jumped := claim.NewClaimSimulator(withSchedule(p, ownDamage, lob.FrequencyChange{Date: "2000-01-01", Factor: 2})).
+	jumped := scheduled(t, p, ownDamage, point(2000, 1, 1, 2)).
 		WithWindow(1998, 3).Simulate(random.NewSource(4), book)
 	ratio := (float64(inYear(jumped, 2000)) / float64(inYear(jumped, 1999))) /
 		(float64(inYear(base, 2000)) / float64(inYear(base, 1999)))
@@ -156,9 +74,8 @@ func TestFrequencyJumpScalesOccurrences(t *testing.T) {
 }
 
 func TestFrequencyZeroFactorDaysHaveNoClaims(t *testing.T) {
-	p := withSchedule(only(params(), ownDamage, 0.5), ownDamage,
-		lob.FrequencyChange{Date: "1999-01-01", Factor: 0}, lob.FrequencyChange{Date: "1999-07-01", Factor: 0})
-	claims := claim.NewClaimSimulator(p).WithWindow(1998, 3).Simulate(random.NewSource(5), threeYearBook(6000))
+	sim := scheduled(t, only(params(), ownDamage, 0.5), ownDamage, point(1999, 1, 1, 0), point(1999, 7, 1, 0))
+	claims := sim.WithWindow(1998, 3).Simulate(random.NewSource(5), threeYearBook(6000))
 	if len(claims) == 0 {
 		t.Fatal("no claims")
 	}
@@ -172,8 +89,7 @@ func TestFrequencyZeroFactorDaysHaveNoClaims(t *testing.T) {
 func TestFrequencyScheduleIsolatedToItsSection(t *testing.T) {
 	book := fixedBook(3000, 20000, 300, 1.0)
 	plain := claim.NewClaimSimulator(params()).Simulate(random.NewSource(6), book)
-	sched := withSchedule(params(), thirdParty, lob.FrequencyChange{Date: "1998-06-01", Factor: 3})
-	got := claim.NewClaimSimulator(sched).Simulate(random.NewSource(6), book)
+	got := scheduled(t, params(), thirdParty, point(1998, 6, 1, 3)).Simulate(random.NewSource(6), book)
 	pick := func(cs []claim.Claim) []claim.Claim {
 		var out []claim.Claim
 		for _, c := range cs {
@@ -197,10 +113,9 @@ func TestFrequencyOnEventsSectionSaturatesAtTheCap(t *testing.T) {
 	}
 	run := func(factor float64) (claims []claim.Claim, events int) {
 		p := only(weather(params(), hail), 2, 0)
-		p = withSchedule(p, 2, lob.FrequencyChange{Date: "1990-01-01", Factor: factor})
 		src := random.NewSource(7)
 		set := claim.DrawEvents(src, p.Sections, 1998, 1)
-		return claim.NewClaimSimulator(p).WithEvents(set).WithWindow(1998, 1).Simulate(src.Split("claims"), book), len(set[2])
+		return scheduled(t, p, 2, point(1990, 1, 1, factor)).WithEvents(set).WithWindow(1998, 1).Simulate(src.Split("claims"), book), len(set[2])
 	}
 	hit, events := run(1000)
 	if events == 0 || len(hit) != events*len(book) {

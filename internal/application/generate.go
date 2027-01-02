@@ -15,11 +15,16 @@ import (
 	"github.com/le-marais/claimsgen/internal/domain/transaction"
 )
 
+// DefaultPeriod is the period a run covers when none is chosen.
+var DefaultPeriod = shared.CalendarYears(2017, 10)
+
 // GenerateRequest describes one generation run.
 type GenerateRequest struct {
-	LOB             lob.LineOfBusiness
-	StartYear       int
-	Years           int
+	LOB    lob.LineOfBusiness
+	Period shared.Period
+	// InitialBookSize is the policies written in the period's first calendar
+	// year, or the fleets on a fleet book, even when the period starts part
+	// way through it, and before any change to the policies written.
 	InitialBookSize int
 }
 
@@ -33,19 +38,30 @@ type Dataset struct {
 }
 
 func (r GenerateRequest) validate() error {
-	if r.Years < 1 {
-		return fmt.Errorf("years: must be at least 1, got %d", r.Years)
+	if err := r.Period.Validate(); err != nil {
+		return err
 	}
 	if r.InitialBookSize < 1 {
 		return fmt.Errorf("initial book size: must be at least 1, got %d", r.InitialBookSize)
 	}
+	if whole, ok := r.Period.WholeYears(); r.LOB.Book.AnnualBinders && (!ok || whole != r.Period) {
+		return fmt.Errorf("period: a book with annual binders needs whole calendar years, January to December, got %s", r.Period)
+	}
 	return r.LOB.Validate()
 }
 
-// GenerateDataset runs the seven simulation stages. Each stage draws from
-// its own labelled sub-stream of the given source, so results only depend
-// on the master seed and the request - never on ctx, which only decides how
-// early an abandoned run stops.
+// GenerateDataset runs the seven simulation stages. They simulate the whole
+// calendar years the period touches, and the run keeps the period's months:
+// the policies policy.WrittenFor keeps and the claims occurring in it. So when
+// two periods touch the same calendar years and their changes over time fall on
+// the same dates (one dated by MonthsBeforeEnd moves with the period's end),
+// the months they share are the same in both, though claim and transaction IDs,
+// numbered within the period, can differ. A book with annual binders keeps everything: it writes policies, and
+// covers claims, after its last year on purpose.
+//
+// Each stage draws from its own labelled sub-stream of the given source, so
+// results only depend on the master seed and the request - never on ctx, which
+// only decides how early an abandoned run stops.
 //
 // Cancellation is checked between stages rather than inside them: the domain
 // stays free of infrastructure concerns, and each stage is bounded work, so a
@@ -57,40 +73,52 @@ func GenerateDataset(ctx context.Context, src shared.RandomSource, req GenerateR
 	if err := ctx.Err(); err != nil {
 		return Dataset{}, err
 	}
+	schedules, err := req.LOB.Schedules(req.Period)
+	if err != nil {
+		return Dataset{}, err
+	}
 	cal, err := calendar.Lookup(req.LOB.BusinessDays.Calendar)
 	if err != nil {
 		return Dataset{}, fmt.Errorf("business_days.calendar: %w", err)
 	}
-	sim := policy.NewBookSimulator(req.LOB.Book, req.LOB.Pricing)
-	book := sim.Simulate(src.Split("book"), req.StartYear, req.Years, req.InitialBookSize)
+	sim := policy.NewBookSimulator(req.LOB.Book, req.LOB.Pricing).WithSchedule(schedules.Policies)
+	startYear, years := req.Period.StartYear(), req.Period.Years()
+	book := sim.Simulate(src.Split("book"), startYear, years, req.InitialBookSize)
+	if !req.LOB.Book.AnnualBinders {
+		book = policy.WrittenFor(book, req.Period)
+	}
 	if err := ctx.Err(); err != nil {
 		return Dataset{}, err
 	}
-	horizon := req.Years
+	horizon := years
 	var binders []policy.Binder
 	var report premium.Report
 	if req.LOB.Book.AnnualBinders {
-		binders = sim.BinderPlans(src.Split("binder-plans"), req.StartYear, req.Years, req.InitialBookSize)
+		binders = sim.BinderPlans(src.Split("binder-plans"), startYear, years, req.InitialBookSize)
 		for _, p := range book {
-			horizon = max(horizon, p.CoverEnd.Year()-req.StartYear+1)
+			horizon = max(horizon, p.CoverEnd.Year()-startYear+1)
 		}
 	}
 	if req.LOB.PremiumReporting.Enabled {
 		report = premium.Generate(src.Split("premium-reporting"), req.LOB.PremiumReporting, book)
 	}
-	inflation := claim.NewInflationIndex(src.Split("inflation"), req.LOB.Claims.Inflation, req.StartYear, horizon)
-	events := claim.DrawEvents(src, req.LOB.Claims.Sections, req.StartYear, horizon)
+	inflation := claim.NewInflationIndex(src.Split("inflation"), req.LOB.Claims.Inflation, startYear, horizon)
+	events := claim.DrawEvents(src, req.LOB.Claims.Sections, startYear, horizon)
 	// A paying claim stays open long enough for the runoff to keep its
 	// payments the payment delay after the case is raised.
 	delay := int(req.LOB.Runoff.PaymentDelayDays)
 	claims := claim.NewClaimSimulator(req.LOB.Claims).
 		WithInflation(inflation).
 		WithEvents(events).
-		WithWindow(req.StartYear, horizon).
+		WithSchedules(schedules.Sections).
+		WithWindow(startYear, horizon).
 		WithPaymentDelay(delay).
 		WithSeasonalHoliday(req.LOB.SeasonalHoliday).
 		WithBusinessDays(cal, req.LOB.BusinessDays.RollReports).
 		Simulate(src.Split("claims"), book)
+	if !req.LOB.Book.AnnualBinders {
+		claims = claim.OccurringIn(claims, req.Period)
+	}
 	claims = claim.NewReopenSimulator(req.LOB.Claims).
 		WithInflation(inflation).
 		WithPaymentDelay(delay).

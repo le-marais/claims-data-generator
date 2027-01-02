@@ -35,6 +35,8 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      - name: UI tests
+        run: node --test tools/ui-tests/*.test.js
       - name: govulncheck
         # Standard-library findings depend on the Go version, so scan once,
         # on the current release.

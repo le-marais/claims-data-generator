@@ -13,7 +13,7 @@ The diagrams in this section are the model documentation. They show each stage's
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TD
-    yaml[/"line-of-business YAML<br/>book, pricing, claims, runoff,<br/>seasonal_holiday, business_days"/]
+    yaml[/"line-of-business YAML<br/>book, pricing, claims, runoff,<br/>seasonal_holiday, business_days,<br/>changes_over_time"/]
     seed(["seed"])
     subgraph sim["Simulation: seven stages, in order"]
         s1["1 - Policy book<br/>fleets, cover dates, sum insured, excess,<br/>risk factor, premium"]
@@ -35,6 +35,7 @@ flowchart TD
     trianglesCsv[("triangles.csv")]
     exposureCsv[("exposure.csv")]
     realism{{"optional realism check<br/>chosen sections against<br/>Schedule P bands"}}
+    projection{{"projected vs actual<br/>reserving methods at a valuation month,<br/>beside what the claims went on to cost"}}
     yaml --> sim
     seed --> sim
     s1 --> policiesCsv
@@ -45,7 +46,21 @@ flowchart TD
     grid --> trianglesCsv
     exposure --> exposureCsv
     grid -. "accident years" .-> realism
+    grid -. "accident years" .-> projection
+    policiesCsv -. "earned premium" .-> projection
 ```
+
+### The period
+
+A run covers a period of whole months, from `--from` to `--to`, both included: January 2017 to December 2026 unless told otherwise. The engine simulates the whole calendar years the period touches and keeps its months:
+
+- the policies whose cover starts from 12 months before the period to its end, as cover lasts 365 days;
+- the claims occurring in the period, each followed to closure, however long after the period that is;
+- premium and exposure earned or written in the period's months.
+
+A book with annual binders is not cut like this. It keeps every policy written, the warm-up year included, and every claim occurring from the first calendar year to the last cover expiry, so both run on past the period. Its monthly grid and exposure still have origin months in the period only. On the binder basis an origin is a binder year, so a year's origin holds its binders' policies and claims that fall after the period too.
+
+So two periods that touch the same calendar years, with the same changes over time, hold the same policies and claims in the months they share. Claim and transaction IDs, numbered within the period, can differ. The initial book size is the number of policies, or fleets, written in the first calendar year, even when the period starts part way through it. In the diagrams below, the window is those calendar years, extended on a binder book to the last cover expiry. Yearly figures are for calendar years, and a part year is labelled with its months, such as `2026 (Jan-Sep)`. A book with annual binders needs whole calendar years, January to December.
 
 ### Policy book and premium
 
@@ -74,7 +89,7 @@ The book is written one underwriting year at a time, and every policy is priced 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TD
-    size["each underwriting year: the number of fleets<br/>warm-up year before the window: initial_book_size / growth_factor<br/>first window year: initial_book_size<br/>later years: previous × growth_factor × LN(size_volatility)"]
+    size["each underwriting year: the number of fleets<br/>warm-up year before the window: initial_book_size / growth_factor<br/>first window year: initial_book_size<br/>later years: previous × growth_factor × LN(size_volatility)<br/>then changes over time to the policies written"]
     priced["the year's priced loss ratio<br/>target_loss_ratio × LN(adequacy_volatility)"]
     fleetSet{"fleet block<br/>set?"}
     draws["each policy is a fleet of one, and draws<br/>cover start: uniform over the year, cover end: start + 364 days<br/>sum insured: lognormal, sigma spread, median sum_insured_median<br/>drifting by sum_insured_inflation a year<br/>risk factor: gamma, mean 1, standard deviation spread<br/>excess: weighted pick from excess_choices"]
@@ -89,7 +104,7 @@ flowchart TD
     priced --> premium
 ```
 
-Each year's book size is the previous year's size times a growth factor times random noise, so the book trends upward but can shrink in individual years. The size counts fleets: without a `fleet` block (the personal preset) each fleet is one policy, and with one (the commercial preset) a fleet is one contract, written first, and each of its vehicles is then a policy drawn around the fleet's values. A fleet sets the level of its vehicles' sums insured and risk, and `spread` is what is left between the vehicles of one fleet; the fleet risk factor makes its vehicles' claim frequencies move together. The book starts with a warm-up underwriting year before the window, so the first accident year has a full book in force instead of one ramping up from nothing; only its claims that occur inside the window are kept. Premium is the insurer's assumed loss cost divided by `target_loss_ratio`, independent of the claims model that generates experience. `adequacy_volatility` makes each underwriting year's rates miss the target by a random factor, as in an underwriting cycle. The target sets premium, not experience: the realized loss ratio lands around the target rather than on it, moved by claim sampling, the simulated inflation path, and any gap between the pricing and claims assumptions.
+Each year's book size is the previous year's size times a growth factor times random noise, so the book trends upward but can shrink in individual years. The size counts fleets: without a `fleet` block (the personal preset) each fleet is one policy, and with one (the commercial preset) a fleet is one contract, written first, and each of its vehicles is then a policy drawn around the fleet's values. A fleet sets the level of its vehicles' sums insured and risk, and `spread` is what is left between the vehicles of one fleet; the fleet risk factor makes its vehicles' claim frequencies move together. The book starts with a warm-up underwriting year before the first calendar year, so the first accident year has a full book in force instead of one ramping up from nothing. Its claims, like any other policy's, are kept when they occur in the period (on a binder book, from the first calendar year on). Premium is the insurer's assumed loss cost divided by `target_loss_ratio`, independent of the claims model that generates experience. `adequacy_volatility` makes each underwriting year's rates miss the target by a random factor, as in an underwriting cycle. The target sets premium, not experience: the realized loss ratio lands around the target rather than on it, moved by claim sampling, the simulated inflation path, and any gap between the pricing and claims assumptions.
 
 ### Claim events
 
@@ -98,8 +113,8 @@ Each section of each policy produces its claims independently, from its own bloc
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 480}}}%%
 flowchart TD
-    count["each section: number of claims, Poisson<br/>base_frequency × risk factor<br/>× share of the cover inside the run window<br/>× mean frequency_changes factor over it, if set;<br/>an events section: one per event that hits the policy"]
-    occurrence["occurrence date:<br/>uniform over the cover inside the window, weighted by<br/>the frequency_changes factor if set,<br/>or over the event's days the policy is in force"]
+    count["each section: number of claims, Poisson<br/>base_frequency × risk factor<br/>× share of the cover inside the run window<br/>× the section's mean change-over-time factor over it, if set;<br/>an events section: one per event that hits the policy"]
+    occurrence["occurrence date:<br/>uniform over the cover inside the window, weighted by<br/>the section's change-over-time factor if set,<br/>or over the event's days the policy is in force"]
     report["report date = occurrence + lognormal lag<br/>report_lag: median, sigma;<br/>in the holiday window, chance seasonal_holiday.report_share<br/>of moving to the same day next month;<br/>rolled to a business day with business_days.roll_reports"]
     kind{"severity kind?"}
     siLoss["sum_insured_lognormal: base-year sum insured<br/>× lognormal fraction, median median_fraction,<br/>sigma sigma"]
@@ -133,7 +148,50 @@ flowchart TD
 
 Losses that do not exceed the excess are never reported, so the reported frequency sits below `base_frequency`. A section with `no_excess: true` takes no excess and pays every loss from the first dollar, as liability cover usually does: every preset's two liability sections, so third parties are paid in full. In the presets, report lags are short for own damage and property damage and longer for injury claims, so there are claims incurred but not yet reported to estimate. Own-damage and property-damage claims settle in weeks to months. Injury claims are rarer and heavy-tailed - a lognormal body of small claims under a Pareto tail (`lognormal_pareto`), whose share of claims keeps the density continuous where the tail starts - and settle in a slow long-tail regime calibrated to the matching Schedule P auto liability line, so paid losses keep developing at later ages; commercial injury settles more slowly than personal. Property damage is a lognormal in start-year dollars. Injury and property damage are capped at their per-claim limits (`limit`: $100,000 and $50,000 in the personal preset, $1m on both in the commercial preset, as a combined single limit would), which cover a claim's whole life, reopen included. A limit is nominal, a contract term that claims inflation does not trend, so inflation erodes it over the years; a claim settled at its limit settles like a claim of the limit's size. In every section, settlement time lengthens smoothly with claim size. A share of reported claims are nil - they close without any payment at their first close.
 
-A section may set `frequency_changes`, an occurrence schedule of `date` and `factor` points. The factor is 1 before the first point, moves linearly in days between points and keeps the last point's factor afterwards. A section's Poisson mean uses the schedule's integral over the cover inside the window, and occurrence dates are drawn in proportion to the factor, so a rising schedule adds claims late in the window. The schedule is a change in the true process only: pricing never reads it, so it is unpriced experience, and a section without one is unchanged. On an events section it scales each event's hit probability by the schedule's mean factor over the event's overlap with the policy's cover, capped at 1. The `motor-injury-surge` preset uses it for its injury surge.
+### Changes over time
+
+`changes_over_time` is a list of changes to one claims section's frequency, or to the number of policies written. Each names its `target` (a section, or `policies`), the `factor` it arrives at, its start (`from`, a month such as `2025-01`, or `months_before_end`, which counts back from the period's last month, 1 being that month) and `over_months`, the months the level takes to get there.
+
+```yaml
+changes_over_time:
+  - {target: third_party_injury, factor: 2.5, months_before_end: 24, over_months: 12}
+  - {target: policies, factor: 1.5, from: "2024-07", over_months: 6}
+```
+
+The factor is the level relative to no change, not relative to the change before it: 1 is no change, 2 is double and 0 none at all. The level starts at 1. With `over_months: 0` it steps to the factor on the first day of the start month; otherwise it moves linearly in days from the previous level on that day to the factor on the last day of the ramp. It then holds until the target's next change. A change must start in the period, though its ramp may run past the end, and two changes of one target may not share a month. A change of a section that draws no claims is an error, and so is a change to policies written on a book with annual binders.
+
+**Claim frequency.** A section's Poisson mean uses the level's sum over the days of the cover inside the window, and occurrence dates are drawn in proportion to the level, so a rising level adds claims late in it. On an events section it scales each event's hit probability by the mean level over the event's overlap with the policy's cover, capped at 1, so hits stop rising at the cap. Claims changes are unpriced: pricing never reads them, so premium does not follow and the loss ratio moves. The `motor-injury-surge` preset uses one for its injury surge.
+
+**Policies written.** The level applies by cover start date, so the policies in force follow over the next year. The run writes the usual book, the one with no change, in full first. Each year's book grows from the usual size, so a change does not compound with growth.
+
+- Where the level is below 1, each usual fleet (a policy, without a fleet book) is kept with probability equal to the level on its cover start, and dropped otherwise. Dropped policies leave gaps in the policy IDs.
+- Where the level is above 1, a year adds fleets numbering its usual size times the mean increase (level less 1, where positive) over its days, rounded, with cover starts in proportion to the increase. The rounding is per year, so a small rise on a very small book adds nothing. Added policies are priced like any other, so premium follows exposure, and take IDs after the usual ones.
+
+The usual policies never move when policies are added. Each added fleet is named by its year and its place among that year's added fleets, so a larger change of the same shape adds the same fleets and then more. Moving a ramp's start or changing its length redraws that year's added policies: their cover starts move, and their premium and claims with them.
+
+### Projected vs actual
+
+The browser page values a run at a month end in the period, the last one to begin with, and sets what four standard methods would have reserved beside what the claims went on to cost. It does this for the whole book and for each section of cover, gross of recoveries.
+
+- The accident years are the calendar years from the start of the period to the valuation month. Each is read at the valuation month of its own and every later year, so age is in months from 1 January: 12, 24, ... when valuing at December, and 9, 21, ... at September.
+- The paid triangle is cumulative gross paid. The incurred triangle is case outstanding plus gross paid. Both hold only what was dated by then.
+- Premium is what each accident year had earned by the valuation date, on the section's share of premium for one section.
+- The actual ultimate is what the claims that had occurred by the valuation month are paid in the end, including those not yet reported and any later reopen. Every reserve, actual included, is an ultimate less gross paid to date.
+
+**Chain ladder.** Age-to-age factors are volume-weighted: the sum of the next column over the sum of this one, across the years that have both. A factor with nothing to divide by is 1. A year's ultimate is its latest amount times the product of the factors still ahead of it.
+
+**Cape Cod.** With each year's share developed `p` = 1 / that product, the loss ratio is the sum of latest amounts over the sum of premium × `p`, and a year's ultimate is its latest amount plus loss ratio × premium × (1 - `p`). It needs earned premium.
+
+Each method is run on paid and on incurred. Their limits:
+
+- No tail factor: nothing develops beyond the oldest age, so any later development is missing from every year, most of all on long-tail sections in a short period.
+- No trend, on-levelling, decay or judgement. One loss ratio is used for all years.
+- A valuation month other than December leaves the last year with part of its months. It is developed with factors of its own, taken from the earlier years' claims occurring in the same months. Cape Cod's `p` for that year comes from them too.
+- A period starting after January has a short first year. It is left out of the factors and the Cape Cod loss ratios and keeps its latest amount under Cape Cod. The factor into the oldest age, which only that year could give, is then 1.
+- A cumulative factor of zero leaves nothing to divide by: chain ladder takes that year's ultimate to zero, while Cape Cod treats it as fully developed and keeps its latest amount.
+- There is no result until there is at least one full accident year before the valuation year, and none for a book with annual binders.
+
+One run is one draw: part of any difference is luck, so try another seed before trusting a small one.
 
 ### Loss events
 
@@ -288,7 +346,7 @@ Every independent decision is drawn from its own labelled sub-stream keyed by th
 flowchart LR
     seed(["seed"])
     book["book"]
-    bookStreams["book-size<br/>pricing-adequacy<br/>policy-1, policy-2, ...<br/>fleet-1, ..., on a fleet book"]
+    bookStreams["book-size<br/>pricing-adequacy<br/>policy-1, policy-2, ...<br/>fleet-1, ..., on a fleet book<br/>with changes to policies written:<br/>kept-1, ... and added-year-1, ..."]
     inflation["inflation"]
     events["weather-events<br/>one per events section"]
     claims["claims"]
@@ -315,7 +373,7 @@ flowchart LR
     seed --> recovery --> recoveryStreams --> recoveryKinds
 ```
 
-The same seed and config therefore produce byte-identical output, and toggling a knob is invisible to unrelated draws: changing one section, adding one after the others, or turning nil claims, reopening, salvage, subrogation, the summer holiday or business days on or off, never reshuffles the draws of any other claim or stage. Each claim's later streams are labelled by its policy, section and place among that section's losses on the policy (`p<policy>-s<section>-<n>`), not by its `claim_id`, which follows the order claims are reported in: a setting that moves report dates renumbers claims without redrawing their case estimates, payments, reopens or recoveries. (Salvage and subrogation amounts remain linked through the rule that a claim's total recovered stays below its gross paid, which is an accounting constraint, not a random draw.)
+The same seed and config therefore produce byte-identical output, and toggling a knob is invisible to unrelated draws: changing one section, adding one after the others, or turning nil claims, reopening, salvage, subrogation, the summer holiday or business days on or off, never reshuffles the draws of any other claim or stage. Each claim's later streams are labelled by its policy, section and place among that section's losses on the policy (`p<policy>-s<section>-<n>`, where an added policy goes by its year and place, not its ID), not by its `claim_id`, which follows the order claims are reported in: a setting that moves report dates renumbers claims without redrawing their case estimates, payments, reopens or recoveries. (Salvage and subrogation amounts remain linked through the rule that a claim's total recovered stays below its gross paid, which is an accounting constraint, not a random draw.)
 
 ### Monthly triangles and exposure
 
@@ -347,7 +405,7 @@ Cells are **incremental**, not cumulative - the movement in that development
 month - so they aggregate up by simple addition: sum cells into quarters or
 years, or take a running sum along a row for the cumulative triangle. Development
 months are numbered from 1, where 1 is the origin month itself, and run to full
-runoff, so the file includes development after the run window ends. With
+runoff, so the file includes development after the period ends. With
 `--valuation-date` it holds only the rows where `origin_month + dev_month - 1`
 is at or before the valuation month. Every cell is written, zeros included, so the
 grid's extent is explicit.
@@ -373,12 +431,14 @@ these two files only: the annual triangles and the
 realism check stay on the accident basis, because the Schedule P reference data
 is an accident-year presentation.
 
-On the underwriting basis, exposure is written in full at inception while the
-claim occurrences scored against it stop at the run window's end, so the final
-twelve origin months carry a full policy-year of premium against a fraction of
+On the underwriting basis, a policy incepting before the period has no origin
+month, so neither its premium nor its claims appear. Exposure is written in full
+at inception while the claim occurrences scored against it stop at the period's
+last month, so the final twelve origin months carry a full policy-year of premium against a fraction of
 a policy-year of claims and read as immature by construction. The accident
 basis does not have this asymmetry: exposure and claims are both truncated the
-same way at the end of the window.
+same way at the period's last month. A book with annual binders keeps its claims
+after the period, so its underwriting basis is not cut short in this way.
 
 ### Valuation date
 
@@ -405,7 +465,7 @@ run with or without it.
 
 ## Parameters per line of business
 
-All behavior is driven by a YAML file mapped to the `LineOfBusiness` domain object - see `internal/infrastructure/config/motor-personal.yaml` and `motor-commercial.yaml` beside it for the annotated presets. The top-level blocks are `book`, `pricing`, `claims`, `runoff`, `seasonal_holiday` and `business_days` - `pricing` holds the insurer's assumed loss cost, kept separate from the `claims` block that generates the true experience. Both list the line's sections of cover under `sections`, by the same names in the same order: each claims section sets its own frequency, or the book-wide `events` it draws its claims from, severity, per-claim `limit`, whether it takes the excess (`no_excess`), report lag, close lag, how its claims are paid (`settlement`) and recovery eligibility (`recoveries`, `no_subrogation`), an optional occurrence schedule (`frequency_changes`) and an optional case adequacy mean (`case_adequacy_mean`). The YAML holds simulation parameters only. The optional realism check's reference and sections are chosen when it is run, not in the YAML. A new short-tail class is a YAML file for the CLI (`generate --config my-lob.yaml` is pure YAML, no code changes); surfacing it as a UI preset also needs the YAML embedded and registered, with a description, in the preset registry in `internal/infrastructure/config/config.go`.
+All behavior is driven by a YAML file mapped to the `LineOfBusiness` domain object - see `internal/infrastructure/config/motor-personal.yaml` and `motor-commercial.yaml` beside it for the annotated presets. The top-level blocks are `book`, `pricing`, `claims`, `runoff`, `seasonal_holiday` and `business_days` - `pricing` holds the insurer's assumed loss cost, kept separate from the `claims` block that generates the true experience. Both list the line's sections of cover under `sections`, by the same names in the same order: each claims section sets its own frequency, or the book-wide `events` it draws its claims from, severity, per-claim `limit`, whether it takes the excess (`no_excess`), report lag, close lag, how its claims are paid (`settlement`) and recovery eligibility (`recoveries`, `no_subrogation`), and an optional case adequacy mean (`case_adequacy_mean`). An optional top-level list, `changes_over_time`, moves claim frequency or policies written during the run (see "Changes over time" above). The YAML holds simulation parameters only. The optional realism check's reference and sections are chosen when it is run, not in the YAML. A new short-tail class is a YAML file for the CLI (`generate --config my-lob.yaml` is pure YAML, no code changes); surfacing it as a UI preset also needs the YAML embedded and registered, with a description, in the preset registry in `internal/infrastructure/config/config.go`.
 
 ## Assumptions and known simplifications
 
@@ -415,7 +475,8 @@ The model deliberately trades some realism for a clean, reproducible engine. The
 - **Case adequacy bias decays on a fixed path.** Every claim's case closes the adequacy gap the same way, geometrically to parity at close, so case development is systematic and smooth; real case reserving also shifts with handlers, claim types and reserving reviews.
 - **Nil claims draw severity and probability independently of claim size**; real withdrawn or nil claims skew small.
 - **Business-day calendars are rule-based.** The `us`, `uk` and `za` calendars follow each market's standing holiday rules; one-off holidays and bank holidays moved in a particular year are not modelled, and every business day has the same capacity, so work rolled off a weekend lands on the Monday in full.
-- **Event clustering is one simple weather model.** An events section's claims cluster in book-wide events of a fixed length, starting uniformly through a fixed season, and every policy in force is equally exposed apart from its risk factor: there is no geography, so an event's footprint is a random share of the whole book, and the vehicles of one fleet are hit independently. Event counts are Poisson with no year-to-year correlation, and an event's size varies only through its hit draws. Every other section's occurrences are uniform within each cover period and independent across policies (the only other cross-policy link is the shared inflation path).
+- **Event clustering is one simple weather model.** An events section's claims cluster in book-wide events of a fixed length, starting uniformly through a fixed season, and every policy in force is equally exposed apart from its risk factor: there is no geography, so an event's footprint is a random share of the whole book, and the vehicles of one fleet are hit independently. Event counts are Poisson with no year-to-year correlation, and an event's size varies only through its hit draws. Every other section's occurrences are uniform within each cover period, unless the section has a change over time, and independent across policies (the only other cross-policy link is the shared inflation path).
+- **Only frequency and policies written change over time.** Severity, mix, case handling and pricing have no dated changes.
 - **Seasonality is the summer holiday and the weather season only.** The holiday window is fixed per hemisphere, and moves reports and payments only; case revisions keep their dates.
 - **Each year's book is an independent cohort** - no policy renews, so per-policy claim histories never correlate across years.
 - **A fleet is fixed for its policy year.** Its vehicles share the fleet's cover dates, excess and the level of their values and risk, and no vehicle joins or leaves mid-term.
@@ -444,7 +505,7 @@ The check is optional and belongs to the user, not to a preset: nothing is
 compared until you choose a reference and the sections to compare, in the UI's
 "Realism check" tab or with `claimsgen check`. It compares a run with
 the P5-P95 range across Schedule P companies in the CAS loss reserving database
-(accident years 1998-2007), on one of two lines. The ranges are constants in
+(accident years 1998-2007), on one of two lines. It compares the run's whole calendar years, whichever years they are, with those accident years. It names any part year it leaves out, and needs at least one whole year. The ranges are constants in
 `internal/application/reference_ranges.go`; the repository does not hold the
 data (see `tools/reference-ranges/README.md`):
 
@@ -517,4 +578,4 @@ sections to stay inside the bands of the matching line across several seeds.
 pricing noise off and requires the loss ratio to stay flat, which catches
 systematic drift such as pricing and claims inflation trending apart. The
 injury surge preset's surge is deliberate drift, so both tests run it with
-`frequency_changes` cleared.
+`changes_over_time` cleared.

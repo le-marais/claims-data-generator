@@ -7,6 +7,7 @@ import (
 
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
@@ -51,7 +52,7 @@ func TestPresetLossRatioLandsNearTarget(t *testing.T) {
 				if err != nil {
 					t.Fatalf("seed %d: generate: %v", seed, err)
 				}
-				if lr := pooledLossRatio(application.Summarize(ds, 1998, 10)); lr < lo || lr > hi {
+				if lr := pooledLossRatio(application.Summarize(ds, shared.CalendarYears(1998, 10))); lr < lo || lr > hi {
 					t.Errorf("seed %d: loss ratio %.3f outside [%.3f, %.3f] around target %.2f", seed, lr, lo, hi, target)
 				}
 			}
@@ -67,13 +68,13 @@ func TestUnderpricingRaisesRealizedLossRatio(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MotorPersonal: %v", err)
 	}
-	req := application.GenerateRequest{LOB: base, StartYear: 1998, Years: 10, InitialBookSize: 4000}
+	req := application.GenerateRequest{LOB: base, Period: shared.CalendarYears(1998, 10), InitialBookSize: 4000}
 
 	dsBase, err := application.GenerateDataset(t.Context(), random.NewSource(1), req)
 	if err != nil {
 		t.Fatalf("baseline generate: %v", err)
 	}
-	lrBase := pooledLossRatio(application.Summarize(dsBase, 1998, 10))
+	lrBase := pooledLossRatio(application.Summarize(dsBase, shared.CalendarYears(1998, 10)))
 
 	// Underprice: assume own-damage and third-party severity at half the truth.
 	// Claims params are untouched, so actual losses are identical; only premium
@@ -90,7 +91,7 @@ func TestUnderpricingRaisesRealizedLossRatio(t *testing.T) {
 	if err != nil {
 		t.Fatalf("underpriced generate: %v", err)
 	}
-	lrUnder := pooledLossRatio(application.Summarize(dsUnder, 1998, 10))
+	lrUnder := pooledLossRatio(application.Summarize(dsUnder, shared.CalendarYears(1998, 10)))
 
 	if lrUnder <= lrBase {
 		t.Fatalf("underpricing did not raise loss ratio: base %.3f, under %.3f", lrBase, lrUnder)
@@ -127,14 +128,14 @@ func TestMatchedPricingAbsorbsNilClaimsAndInflation(t *testing.T) {
 
 	lossRatio := func(l lob.LineOfBusiness) float64 {
 		t.Helper()
-		req := application.GenerateRequest{LOB: l, StartYear: 1998, Years: 10, InitialBookSize: 4000}
+		req := application.GenerateRequest{LOB: l, Period: shared.CalendarYears(1998, 10), InitialBookSize: 4000}
 		var paid, premium float64
 		for seed := uint64(1); seed <= 4; seed++ {
 			ds, err := application.GenerateDataset(t.Context(), random.NewSource(seed), req)
 			if err != nil {
 				t.Fatalf("generate: %v", err)
 			}
-			total := application.Summarize(ds, 1998, 10).Total
+			total := application.Summarize(ds, shared.CalendarYears(1998, 10)).Total
 			paid, premium = paid+total.Paid, premium+total.EarnedPremium
 		}
 		return paid / premium

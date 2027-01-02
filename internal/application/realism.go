@@ -70,14 +70,19 @@ type RealismResult struct {
 	Report    triangle.Report
 	Reference ReferenceLine
 	Sections  []string
-	// PaidShare is the checked sections' share of the run's gross paid: how
-	// much of the run the result speaks for.
+	// PaidShare is the share of the run's gross paid that is on the checked
+	// sections' claims in the checked years: how much of the run the result
+	// speaks for.
 	PaidShare float64
+	// LeftOut labels the part years of the period, which the check does not
+	// compare.
+	LeftOut []string
 }
 
-// RunRealismCheck compares a run of l with the reference and on the sections
-// the check names.
-func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, check RealismCheck) (RealismResult, error) {
+// RunRealismCheck compares a run of l over the period with the reference and
+// on the sections the check names. It compares the period's whole calendar
+// years only.
+func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, p shared.Period, check RealismCheck) (RealismResult, error) {
 	ref, err := check.Reference()
 	if err != nil {
 		return RealismResult{}, err
@@ -86,24 +91,32 @@ func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, che
 	if err != nil {
 		return RealismResult{}, err
 	}
-	report, err := EvaluateRealism(ds, startYear, years, sections, ref.Ranges)
+	report, err := EvaluateRealism(ds, p, sections, ref.Ranges)
 	if err != nil {
 		return RealismResult{}, err
+	}
+	whole, _ := p.WholeYears() // there are some, or EvaluateRealism failed
+	var leftOut []string
+	for year := p.StartYear(); year < p.StartYear()+p.Years(); year++ {
+		if !whole.Contains(shared.NewDate(year, time.January, 1)) {
+			leftOut = append(leftOut, p.YearLabel(year))
+		}
 	}
 	return RealismResult{
 		Report:    report,
 		Reference: ref,
 		Sections:  slices.Clone(check.Sections),
-		PaidShare: paidShare(ds, sections),
+		PaidShare: paidShare(ds, sections, whole),
+		LeftOut:   leftOut,
 	}, nil
 }
 
-// paidShare is the given sections' share of a dataset's gross paid, 0 when
-// nothing was paid.
-func paidShare(ds Dataset, sections []int) float64 {
+// paidShare is the share of a dataset's gross paid that is on the given
+// sections' claims occurring in the period, 0 when nothing was paid.
+func paidShare(ds Dataset, sections []int, p shared.Period) float64 {
 	in := make(map[int]bool, len(ds.Claims))
 	for _, c := range ds.Claims {
-		in[c.ID] = slices.Contains(sections, c.Section)
+		in[c.ID] = slices.Contains(sections, c.Section) && p.Contains(c.OccurrenceDate)
 	}
 	var checked, total float64
 	for _, tx := range ds.Transactions {
@@ -126,12 +139,22 @@ func paidShare(ds Dataset, sections []int) float64 {
 // are the indices of the scored sections; empty scores the whole book. It
 // backs the optional realism check, and the test gate that keeps the shipped
 // presets calibrated.
-func EvaluateRealism(ds Dataset, startYear, years int, sections []int, ref triangle.ReferenceRanges) (triangle.Report, error) {
-	c, err := SectionComparison(ds, startYear, years, sections)
+func EvaluateRealism(ds Dataset, p shared.Period, sections []int, ref triangle.ReferenceRanges) (triangle.Report, error) {
+	c, err := SectionComparison(ds, p, sections)
 	if err != nil {
 		return triangle.Report{}, err
 	}
 	return triangle.Compare(c, ref), nil
+}
+
+// CheckRealismPeriod reports whether a run of the period can be checked: the
+// references are accident years, so it needs a whole January to December year.
+// Callers ask before spending time on the run.
+func CheckRealismPeriod(p shared.Period) error {
+	if _, ok := p.WholeYears(); !ok {
+		return fmt.Errorf("realism check: needs at least one whole calendar year, got %s", p)
+	}
+	return nil
 }
 
 // SectionComparison builds what the realism gate scores: the accident-year
@@ -140,7 +163,8 @@ func EvaluateRealism(ds Dataset, startYear, years int, sections []int, ref trian
 // book when sections is empty. A motor book is compared on its third-party
 // sections, because the Schedule P auto references are liability lines with
 // no physical damage in them, so own-damage claims are left out rather than
-// bent to liability development speed. Paid is net of salvage
+// bent to liability development speed. Only the period's whole calendar years
+// are compared, and a period with none is an error. Paid is net of salvage
 // and subrogation to match Schedule P, which reports paid losses net of
 // recoveries. Incurred is paid plus case, the counterpart of the reference's
 // reported incurred (MR-16).
@@ -152,15 +176,19 @@ func EvaluateRealism(ds Dataset, startYear, years int, sections []int, ref trian
 // age as the UI's triangles do (MR-18): the last factors, the paid shares and
 // the loss ratio then compare the same age on both sides, on a long-tail line
 // as on a short one.
-func SectionComparison(ds Dataset, startYear, years int, sections []int) (triangle.Comparison, error) {
-	if years < 1 {
-		return triangle.Comparison{}, fmt.Errorf("years: must be at least 1, got %d", years)
+func SectionComparison(ds Dataset, p shared.Period, sections []int) (triangle.Comparison, error) {
+	if err := p.Validate(); err != nil {
+		return triangle.Comparison{}, err
 	}
+	if err := CheckRealismPeriod(p); err != nil {
+		return triangle.Comparison{}, err
+	}
+	whole, _ := p.WholeYears()
 	policies, claims := ds.Policies, ds.Claims
 	if len(sections) > 0 {
 		policies, claims = sectionsOf(ds, sections)
 	}
-	grid, err := triangle.BuildMonthlyGrid(policies, claims, ds.Transactions, shared.NewMonth(startYear, time.January), years*12, triangle.AccidentMonth)
+	grid, err := triangle.BuildMonthlyGrid(policies, claims, ds.Transactions, whole.From, whole.Months(), triangle.AccidentMonth)
 	if err != nil {
 		return triangle.Comparison{}, err
 	}
@@ -168,7 +196,7 @@ func SectionComparison(ds Dataset, startYear, years int, sections []int) (triang
 	return triangle.Comparison{
 		Paid:          annual.Cumulative(triangle.MeasurePaidNet),
 		Incurred:      annual.Cumulative(triangle.MeasureIncurred),
-		EarnedPremium: triangle.EarnedPremiumByYear(policies, startYear, years),
+		EarnedPremium: triangle.EarnedPremiumByYear(policies, whole),
 	}, nil
 }
 
@@ -177,10 +205,6 @@ func SectionComparison(ds Dataset, startYear, years int, sections []int) (triang
 // skips transactions of claims it is not given, so the full ledger can be
 // passed alongside.
 func sectionsOf(ds Dataset, sections []int) ([]policy.Policy, []claim.Claim) {
-	in := make(map[int]bool, len(sections))
-	for _, s := range sections {
-		in[s] = true
-	}
 	policies := make([]policy.Policy, len(ds.Policies))
 	for i, p := range ds.Policies {
 		p.Premium = 0
@@ -189,13 +213,18 @@ func sectionsOf(ds Dataset, sections []int) ([]policy.Policy, []claim.Claim) {
 		}
 		policies[i] = p
 	}
+	return policies, claimsOf(ds, sections)
+}
+
+// claimsOf is a dataset's claims on some sections of cover, in their order.
+func claimsOf(ds Dataset, sections []int) []claim.Claim {
 	var claims []claim.Claim
 	for _, c := range ds.Claims {
-		if in[c.Section] {
+		if slices.Contains(sections, c.Section) {
 			claims = append(claims, c)
 		}
 	}
-	return policies, claims
+	return claims
 }
 
 // Reference line IDs: the Schedule P lines a run can be checked against.

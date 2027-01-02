@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
 )
@@ -17,7 +18,7 @@ import (
 // for byte, in a fixed order.
 func TestWriteZipHoldsTheFiveCSVs(t *testing.T) {
 	ds := dataset(t)
-	ag, err := application.Aggregate(ds, 1998, 2, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, shared.CalendarYears(1998, 2), triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func TestWriteZipHoldsTheFiveCSVs(t *testing.T) {
 // timestamp.
 func TestWriteZipIsByteIdentical(t *testing.T) {
 	ds := dataset(t)
-	ag, err := application.Aggregate(ds, 1998, 2, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, shared.CalendarYears(1998, 2), triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}

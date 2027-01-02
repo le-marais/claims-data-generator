@@ -33,15 +33,17 @@ type MonthExposure struct {
 
 // ExposureByMonth returns the exposure of each of the origin months starting
 // at startMonth. Exposure falling outside that span is not counted. The book
-// writes a warm-up underwriting year before the run window, so on the accident
-// basis the first months carry a full book in force, and the last months are
-// full too, covered by the final underwriting year. On the underwriting basis
-// a policy's whole premium and whole term are written in full at its inception
-// month, while the claim occurrences scored against that exposure stop at the
-// run window's end, so the final twelve origin months are immature by
-// construction: incurred against premium there understates the eventual
-// ratio. Warm-up policies incept before the window and are not counted on
-// that basis.
+// writes a warm-up underwriting year before the first calendar year the period
+// touches, and a run keeps every policy that can cover the period's months, so
+// on the accident basis the first and last months carry a full book in force.
+// On the underwriting basis a policy's whole premium and whole term are
+// written in full at its inception month, while the claim occurrences scored
+// against that exposure stop at the period's last month, so the final twelve
+// origin months are immature by construction: incurred against premium there
+// understates the eventual ratio. Policies incepting before startMonth are not
+// counted on that basis. A book with annual binders keeps its claims to the
+// last cover expiry, so its underwriting months are not cut short in this way;
+// on the binder basis a policy is counted in January of its binder year.
 func ExposureByMonth(policies []policy.Policy, startMonth shared.Month, months int, basis OriginBasis) []MonthExposure {
 	out := make([]MonthExposure, months)
 	sections := 0
@@ -104,16 +106,35 @@ func ExposureByMonth(policies []policy.Policy, startMonth shared.Month, months i
 }
 
 // EarnedPremiumByYear spreads each policy's premium over its cover period and
-// sums the portion earned in each calendar year of the window. It rolls up
-// ExposureByMonth on the accident basis, so the yearly and monthly views agree
-// by construction.
-func EarnedPremiumByYear(policies []policy.Policy, startYear, years int) []float64 {
-	monthly := ExposureByMonth(policies, shared.NewMonth(startYear, time.January), years*12, AccidentMonth)
-	earned := make([]float64, years)
-	for i, m := range monthly {
-		earned[i/12] += m.Premium
+// sums the portion earned in each calendar year the period touches, counting
+// only the period's months, so a part year holds what it earned in them.
+func EarnedPremiumByYear(policies []policy.Policy, p shared.Period) []float64 {
+	total, _ := EarnedPremiumBySectionYear(policies, p)
+	return total
+}
+
+// EarnedPremiumBySectionYear is EarnedPremiumByYear with its split by section
+// of cover: sections holds one list of years per section the policies carry
+// premium for, and none when they carry no split. It rolls up ExposureByMonth
+// on the accident basis, so the yearly and monthly views agree by
+// construction. Visiting the policies is what takes the time, and one pass
+// splits every section.
+func EarnedPremiumBySectionYear(policies []policy.Policy, p shared.Period) (total []float64, sections [][]float64) {
+	total = make([]float64, p.Years())
+	for _, m := range ExposureByMonth(policies, p.From, p.Months(), AccidentMonth) {
+		year := m.Month.Year() - p.StartYear()
+		total[year] += m.Premium
+		if sections == nil && len(m.SectionPremiums) > 0 {
+			sections = make([][]float64, len(m.SectionPremiums))
+			for s := range sections {
+				sections[s] = make([]float64, p.Years())
+			}
+		}
+		for s, premium := range m.SectionPremiums {
+			sections[s][year] += premium
+		}
 	}
-	return earned
+	return total, sections
 }
 
 // overlapDays counts the days of [start, end] falling inside

@@ -23,7 +23,7 @@ func TestPropertyBinderExport(t *testing.T) {
 	}
 	for _, enabled := range []bool{false, true} {
 		l.PremiumReporting.Enabled = enabled
-		ds, err := application.GenerateDataset(t.Context(), random.NewSource(71), application.GenerateRequest{LOB: l, StartYear: 2017, Years: 1, InitialBookSize: 100})
+		ds, err := application.GenerateDataset(t.Context(), random.NewSource(71), application.GenerateRequest{LOB: l, Period: shared.CalendarYears(2017, 1), InitialBookSize: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +31,7 @@ func TestPropertyBinderExport(t *testing.T) {
 		if err := csvout.WriteDataset(dir, ds); err != nil {
 			t.Fatal(err)
 		}
-		ag, err := application.Aggregate(ds, 2017, 1, "binder")
+		ag, err := application.Aggregate(ds, shared.CalendarYears(2017, 1), "binder")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestPropertyDeclarationsAndBinderGrid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := application.GenerateRequest{LOB: l, StartYear: 2017, Years: 3, InitialBookSize: 1200}
+	req := application.GenerateRequest{LOB: l, Period: shared.CalendarYears(2017, 3), InitialBookSize: 1200}
 	run := func(req application.GenerateRequest) application.Dataset {
 		ds, err := application.GenerateDataset(t.Context(), random.NewSource(71), req)
 		if err != nil {
@@ -89,7 +89,7 @@ func TestPropertyDeclarationsAndBinderGrid(t *testing.T) {
 		return ds
 	}
 	ds := run(req)
-	ag, err := application.Aggregate(ds, 2017, 3, "binder")
+	ag, err := application.Aggregate(ds, shared.CalendarYears(2017, 3), "binder")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestJulyBinderFollowingMarchAttachment(t *testing.T) {
 	p := policy.Policy{ID: 7, BinderID: b.ID, BinderYear: b.YearOfAccount, CoverStart: shared.NewDate(2026, 3, 10), CoverEnd: shared.NewDate(2027, 3, 9)}
 	d := premium.Declaration{PolicyID: p.ID, BinderID: b.ID, Processed: shared.NewDate(2026, 4, 15), Amount: 1277}
 	ds := application.Dataset{Policies: []policy.Policy{p}, Binders: []policy.Binder{b}, Premium: premium.Report{Declarations: []premium.Declaration{d}}}
-	ag, err := application.Aggregate(ds, 2025, 1, "binder")
+	ag, err := application.Aggregate(ds, shared.CalendarYears(2025, 1), "binder")
 	if err != nil {
 		t.Fatal(err)
 	}

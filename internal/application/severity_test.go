@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
 
@@ -38,8 +39,7 @@ func meanOwnDamageByYear(ds application.Dataset, firstYear, lastYear int) (first
 // drifts at 10%/yr. Before the rebase, severity trended at ~sum_insured_inflation.
 func TestOwnDamageTrendIsClaimsIndexNotProduct(t *testing.T) {
 	req := request(t)
-	req.StartYear = 1998
-	req.Years = 8
+	req.Period = shared.CalendarYears(1998, 8)
 	req.InitialBookSize = 20000
 	req.LOB.Claims.Inflation.Mean = 1.0 // claims index off
 	req.LOB.Claims.Inflation.Volatility = 0.0

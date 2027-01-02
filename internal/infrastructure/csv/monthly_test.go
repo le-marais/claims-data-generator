@@ -42,7 +42,7 @@ func aggregateFixture(t *testing.T) application.Aggregates {
 			{ID: 4, ClaimID: 1, Date: shared.NewDate(1998, time.June, 1), Type: transaction.Salvage, Amount: shared.FromDollars(150)},
 		},
 	}
-	ag, err := application.Aggregate(ds, 1998, 1, triangle.AccidentMonth)
+	ag, err := application.Aggregate(ds, shared.CalendarYears(1998, 1), triangle.AccidentMonth)
 	if err != nil {
 		t.Fatal(err)
 	}

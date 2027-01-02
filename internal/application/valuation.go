@@ -2,7 +2,6 @@ package application
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/transaction"
@@ -30,14 +29,14 @@ func (e Extract) Open() int {
 	return n
 }
 
-// CheckValuationDate reports whether a run starting in startYear can be cut
-// at date. Aggregates are monthly, so the date must be a month end, and it
-// must leave at least one origin month.
-func CheckValuationDate(date shared.Date, startYear int) error {
+// CheckValuationDate reports whether a run of the period can be cut at date.
+// Aggregates are monthly, so the date must be a month end, and it must leave
+// at least one origin month.
+func CheckValuationDate(date shared.Date, p shared.Period) error {
 	if end := date.Month().End(); !date.Equal(end) {
 		return fmt.Errorf("valuation date: %s is not a month end; use %s or %s", date, date.Month().Add(-1).End(), end)
 	}
-	if first := shared.NewMonth(startYear, time.January).End(); date.Before(first) {
+	if first := p.From.End(); date.Before(first) {
 		return fmt.Errorf("valuation date: %s is before the first month of the run ends, %s", date, first)
 	}
 	return nil
@@ -57,7 +56,7 @@ func CheckValuationDate(date shared.Date, startYear int) error {
 // A book written through binders is an error: what is known of its policies
 // depends on the premium declarations processed, not on inception.
 func CutAt(ds Dataset, ag Aggregates, date shared.Date) (Extract, error) {
-	if err := CheckValuationDate(date, ag.StartYear); err != nil {
+	if err := CheckValuationDate(date, ag.Period); err != nil {
 		return Extract{}, err
 	}
 	if len(ds.Binders) > 0 || ds.Premium.Declarations != nil {

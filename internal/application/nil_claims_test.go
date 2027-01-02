@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/transaction"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
@@ -19,7 +20,7 @@ func TestNilProbabilityZeroLeavesNoUnpaidClaims(t *testing.T) {
 	}
 	l.Claims.NilProbability = 0
 	ds, err := application.GenerateDataset(t.Context(), random.NewSource(7), application.GenerateRequest{
-		LOB: l, StartYear: 1998, Years: 4, InitialBookSize: 3000,
+		LOB: l, Period: shared.CalendarYears(1998, 4), InitialBookSize: 3000,
 	})
 	if err != nil {
 		t.Fatal(err)

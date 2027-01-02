@@ -26,8 +26,11 @@ import (
 // cost. The other fields are what the simulation knows about the claim from
 // its policy, which later stages need. Record is the claims.csv view of it.
 type Claim struct {
-	ID             int
-	PolicyID       int
+	ID       int
+	PolicyID int
+	// PolicyKey is the policy's Key, which names it in StreamKey when set: the
+	// ID of a policy added by a change moves with the size of the change.
+	PolicyKey      string
 	OccurrenceDate shared.Date
 	// Reported is the day the claim was reported. The first episode opens on
 	// it, or on the next business day when the calendar closes on it. Zero
@@ -105,13 +108,17 @@ func (c Claim) Record() Record {
 
 // StreamKey labels the claim's own random streams in the later stages: its
 // policy, section and sequence, so the streams do not depend on the order
-// claims are registered in. A hand-built claim without a sequence uses its
-// ID.
+// claims are registered in. A policy added by a change goes by its PolicyKey.
+// A hand-built claim without a sequence uses its ID.
 func (c Claim) StreamKey() string {
 	if c.Seq == 0 {
 		return fmt.Sprint(c.ID)
 	}
-	return fmt.Sprintf("p%d-s%d-%d", c.PolicyID, c.Section, c.Seq)
+	pol := c.PolicyKey
+	if pol == "" {
+		pol = fmt.Sprint(c.PolicyID)
+	}
+	return fmt.Sprintf("p%s-s%d-%d", pol, c.Section, c.Seq)
 }
 
 // ReportDate is the day the claim was reported. Its first episode opens, with
@@ -162,17 +169,28 @@ type ClaimSimulator struct {
 	calendar     calendar.Calendar
 	rollReports  bool
 	events       EventSet
-	schedules    []*FrequencySchedule // per section; nil entry means no schedule
+	schedules    []*shared.Schedule // per section; nil entry means no change
 }
 
 // NewClaimSimulator builds a claim simulator from the claim parameters.
 func NewClaimSimulator(p lob.ClaimParams) *ClaimSimulator {
-	schedules := make([]*FrequencySchedule, len(p.Sections))
-	for i, sec := range p.Sections {
-		// An invalid schedule is rejected by lob validation; here it is off.
-		schedules[i], _ = NewFrequencySchedule(sec.FrequencyChanges)
+	return &ClaimSimulator{params: p}
+}
+
+// WithSchedules sets the daily multiplier on each section's occurrence
+// frequency, by section index; a nil or missing entry is no change. The
+// default is no change anywhere.
+func (s *ClaimSimulator) WithSchedules(sections []*shared.Schedule) *ClaimSimulator {
+	s.schedules = sections
+	return s
+}
+
+// schedule is section i's daily multiplier, nil when it has none.
+func (s *ClaimSimulator) schedule(i int) *shared.Schedule {
+	if i < len(s.schedules) {
+		return s.schedules[i]
 	}
-	return &ClaimSimulator{params: p, schedules: schedules}
+	return nil
 }
 
 // WithInflation sets the occurrence-date inflation index. The zero-value
@@ -277,7 +295,7 @@ func (s *ClaimSimulator) exposedFraction(pol policy.Policy) float64 {
 func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy) []Claim {
 	var claims []Claim
 	for _, pol := range book {
-		stream := src.Split(fmt.Sprintf("claims-policy-%d", pol.ID))
+		stream := src.Split("claims-policy-" + pol.StreamKey())
 		exposed := s.exposedFraction(pol)
 		for i, sec := range s.params.Sections {
 			sectionStream := stream.Split(sec.Name)
@@ -291,7 +309,7 @@ func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy)
 			} else {
 				first, days := s.occurrenceSpan(pol)
 				mean := sec.BaseFrequency * pol.RiskFactor * exposed
-				weights := s.schedules[i]
+				weights := s.schedule(i)
 				if weights != nil {
 					coverDays := shared.DaysBetween(pol.CoverStart, pol.CoverEnd) + 1
 					mean = sec.BaseFrequency * pol.RiskFactor * weights.Sum(first, days) / float64(coverDays)
@@ -324,12 +342,27 @@ func (s *ClaimSimulator) Simulate(src shared.RandomSource, book []policy.Policy)
 	return claims
 }
 
+// OccurringIn keeps the claims occurring in the period, in their order, and
+// numbers them from 1 again. The claims stage simulates whole calendar years.
+// Later stages draw each claim's streams from its StreamKey, not its ID, so
+// renumbering moves no draw.
+func OccurringIn(claims []Claim, p shared.Period) []Claim {
+	var kept []Claim
+	for _, c := range claims {
+		if p.Contains(c.OccurrenceDate) {
+			c.ID = len(kept) + 1
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
 // span is the days a loss can occur on: from first, for days days.
 type span struct {
 	first shared.Date
 	days  int
-	// weights skews the occurrence day by a frequency schedule; nil is uniform.
-	weights *FrequencySchedule
+	// weights skews the occurrence day by the section's schedule; nil is uniform.
+	weights *shared.Schedule
 }
 
 // eventLosses draws which of the section's events hit the policy, in event
@@ -363,7 +396,7 @@ func (s *ClaimSimulator) eventLosses(src shared.RandomSource, pol policy.Policy,
 			continue
 		}
 		p := math.Min(1, sec.Events.HitShare*pol.RiskFactor*float64(overlap)/float64(e.Days))
-		weights := s.schedules[section]
+		weights := s.schedule(section)
 		if weights != nil {
 			// Saturates at the cap: doubling the factor need not double hits
 			// near p = 1. The draw is taken even when p is 0.
@@ -467,6 +500,7 @@ func (s *ClaimSimulator) simulateClaim(src, holiday shared.RandomSource, pol pol
 
 	return Claim{
 		PolicyID:       pol.ID,
+		PolicyKey:      pol.Key,
 		OccurrenceDate: occurrence,
 		Reported:       report,
 		Episodes:       []Episode{{Open: open, Close: closeDate, Ultimate: ultimate, Nil: isNil}},

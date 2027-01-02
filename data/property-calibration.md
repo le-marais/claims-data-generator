@@ -7,8 +7,14 @@ The two sections simulate attritional building damage and shared storm events.
 All amounts are USD at full participation. Premium is gross of commission and
 brokerage and excludes taxes. Claims are gross and recoveries are disabled.
 
+A binder book runs whole calendar years only, January to December. It takes no
+changes to policies written over time, and has no projected vs actual. Its
+policies and claims are not cut to the period: `policies.csv` and `claims.csv`
+run on after it, while `triangles.csv` and `exposure.csv` have origin months
+within it only.
+
 ```sh
-go run ./cmd/claimsgen generate --config data/property.yaml --seed 71 --start-year 2017 --years 10 --initial-book-size 1200 --origin-basis binder --episodes --out output/property
+go run ./cmd/claimsgen generate --config data/property.yaml --seed 71 --from 2017-01 --to 2026-12 --initial-book-size 1200 --origin-basis binder --episodes --out output/property
 ```
 
 The annual binder book and its optional monthly declarations use separate

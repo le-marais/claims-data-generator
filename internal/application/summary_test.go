@@ -35,11 +35,11 @@ func tinyDataset() application.Dataset {
 }
 
 func TestSummarize(t *testing.T) {
-	got := application.Summarize(tinyDataset(), 1998, 2)
+	got := application.Summarize(tinyDataset(), shared.CalendarYears(1998, 2))
 	want := application.SummaryReport{
 		Years: []application.YearSummary{
-			{Year: 1998, Policies: 1, Claims: 1, EarnedPremium: 365, Paid: 1000},
-			{Year: 1999, Policies: 1, Claims: 1, EarnedPremium: 730, Paid: 500},
+			{Year: 1998, Label: "1998", Policies: 1, Claims: 1, EarnedPremium: 365, Paid: 1000},
+			{Year: 1999, Label: "1999", Policies: 1, Claims: 1, EarnedPremium: 730, Paid: 500},
 		},
 		Total: application.YearSummary{Policies: 2, Claims: 2, EarnedPremium: 1095, Paid: 1500},
 	}
@@ -74,7 +74,7 @@ func TestSummarizeCountsNilClaims(t *testing.T) {
 			{ID: 4, ClaimID: 2, Date: shared.NewDate(1998, time.July, 1), Type: transaction.Estimate, Amount: shared.FromDollars(-800)},
 		},
 	}
-	got := application.Summarize(ds, 1998, 1)
+	got := application.Summarize(ds, shared.CalendarYears(1998, 1))
 	if got.Years[0].Claims != 2 {
 		t.Fatalf("claims = %d, want 2", got.Years[0].Claims)
 	}
@@ -93,7 +93,7 @@ func TestSummarizeCountsRecoveredByOccurrenceYear(t *testing.T) {
 	ds.Transactions = append(ds.Transactions, transaction.Transaction{
 		ID: 5, ClaimID: 1, Date: shared.NewDate(1999, time.February, 1), Type: transaction.Salvage, Amount: shared.FromDollars(150),
 	})
-	got := application.Summarize(ds, 1998, 2)
+	got := application.Summarize(ds, shared.CalendarYears(1998, 2))
 	if got.Years[0].Recovered != 150 {
 		t.Errorf("1998 recovered = %v, want 150", got.Years[0].Recovered)
 	}
@@ -115,7 +115,7 @@ func TestSummarizeCountsReopenedByOccurrenceYear(t *testing.T) {
 	ds.Claims[0].Episodes = append(ds.Claims[0].Episodes, claim.Episode{
 		Open: shared.NewDate(1999, time.February, 1), Close: shared.NewDate(1999, time.June, 1), OpeningCase: shared.FromDollars(500),
 	})
-	got := application.Summarize(ds, 1998, 2)
+	got := application.Summarize(ds, shared.CalendarYears(1998, 2))
 	if got.Years[0].Reopened != 1 {
 		t.Errorf("1998 reopened = %d, want 1", got.Years[0].Reopened)
 	}

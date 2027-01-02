@@ -40,6 +40,8 @@ const (
 	maxYears             = 100
 	maxInitialBookSize   = 1_000_000
 	maxProjectedPolicies = 2_000_000
+	// maxChangeFactor is the highest level a change over time may arrive at.
+	maxChangeFactor = 100
 )
 
 // statusClientClosedRequest is nginx's 499: the client went away before the
@@ -65,6 +67,7 @@ func NewServer() *Server {
 	s.mux.HandleFunc("GET /api/references", s.handleReferences)
 	s.mux.HandleFunc("POST /api/generate", s.handleGenerate)
 	s.mux.HandleFunc("POST /api/check", s.handleCheck)
+	s.mux.HandleFunc("POST /api/projection", s.handleProjection)
 	s.mux.HandleFunc("POST /api/download", s.handleDownload)
 
 	staticRoot, err := fs.Sub(staticFS, "static")
@@ -126,13 +129,16 @@ func (s *Server) handlePreset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, params)
 }
 
-// handleLimits serves the run caps so the form can mirror them as input
-// bounds instead of restating the numbers in JavaScript.
+// handleLimits serves the run caps and the default period, so the form can
+// show them instead of restating them in JavaScript.
 func (s *Server) handleLimits(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]int{
-		"max_years":              maxYears,
-		"max_initial_book_size":  maxInitialBookSize,
-		"max_projected_policies": maxProjectedPolicies,
+	writeJSON(w, http.StatusOK, limitsJSON{
+		MaxYears:             maxYears,
+		MaxInitialBookSize:   maxInitialBookSize,
+		MaxProjectedPolicies: maxProjectedPolicies,
+		MaxChangeFactor:      maxChangeFactor,
+		DefaultFrom:          application.DefaultPeriod.From.String(),
+		DefaultTo:            application.DefaultPeriod.To.String(),
 	})
 }
 
@@ -154,11 +160,25 @@ func (s *Server) handleReferences(w http.ResponseWriter, r *http.Request) {
 // generateRequest is one run.
 type generateRequest struct {
 	Seed            string           `json:"seed"`
-	StartYear       int              `json:"start_year"`
-	Years           int              `json:"years"`
+	From            string           `json:"from"`
+	To              string           `json:"to"`
 	InitialBookSize int              `json:"initial_book_size"`
 	OriginBasis     string           `json:"origin_basis"`
 	Params          config.LOBParams `json:"params"`
+}
+
+// period is the months the request names.
+func (r generateRequest) period() (shared.Period, error) {
+	from, err := shared.ParseMonth(r.From)
+	if err != nil {
+		return shared.Period{}, fmt.Errorf("from: %w", err)
+	}
+	to, err := shared.ParseMonth(r.To)
+	if err != nil {
+		return shared.Period{}, fmt.Errorf("to: %w", err)
+	}
+	p := shared.Period{From: from, To: to}
+	return p, p.Validate()
 }
 
 // checkRequest is a run and the optional realism check to make of it: the
@@ -169,13 +189,14 @@ type checkRequest struct {
 	Sections  []string `json:"sections"`
 }
 
-// run is one generated run: the request it answers, the line of business it
-// was generated for, the dataset and its aggregates.
+// run is one generated run: the request it answers, its period, the line of
+// business it was generated for, the dataset and its aggregates.
 type run struct {
-	req  generateRequest
-	line lob.LineOfBusiness
-	ds   application.Dataset
-	ag   application.Aggregates
+	req    generateRequest
+	period shared.Period
+	line   lob.LineOfBusiness
+	ds     application.Dataset
+	ag     application.Aggregates
 }
 
 // runError is a failed run with the HTTP status that reports it.
@@ -211,14 +232,17 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	if err := basis.Validate(); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
+	period, err := req.period()
+	if err != nil {
+		return run{}, &runError{http.StatusBadRequest, err.Error()}
+	}
 	line := req.Params.ToDomain()
-	if err := checkRunSize(line, req.Years, req.InitialBookSize); err != nil {
+	if err := checkRunSize(line, period, req.InitialBookSize); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
 	ds, err := application.GenerateDataset(ctx, random.NewSource(seed), application.GenerateRequest{
 		LOB:             line,
-		StartYear:       req.StartYear,
-		Years:           req.Years,
+		Period:          period,
 		InitialBookSize: req.InitialBookSize,
 	})
 	if errors.Is(err, context.Canceled) {
@@ -227,11 +251,11 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	if err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
-	ag, err := application.Aggregate(ds, req.StartYear, req.Years, basis)
+	ag, err := application.Aggregate(ds, period, basis)
 	if err != nil {
 		return run{}, &runError{http.StatusInternalServerError, err.Error()}
 	}
-	return run{req: req, line: line, ds: ds, ag: ag}, nil
+	return run{req: req, period: period, line: line, ds: ds, ag: ag}, nil
 }
 
 // handleGenerate runs a request and returns its analytics for the browser.
@@ -246,7 +270,52 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag))
+	projection, err := application.ProjectReserves(res.ds, res.line, res.period, res.period.To)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag, projection))
+}
+
+// projectionRequest is a run and the month end to value it at.
+type projectionRequest struct {
+	generateRequest
+	ValuationDate string `json:"valuation_date"`
+}
+
+// handleProjection regenerates a run and applies the reserving methods to it
+// as at the valuation date, which is checked before the run is generated.
+func (s *Server) handleProjection(w http.ResponseWriter, r *http.Request) {
+	var req projectionRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	date, err := shared.ParseDate(req.ValuationDate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
+		return
+	}
+	period, err := req.period()
+	if err == nil {
+		err = application.CheckProjectionDate(date, period)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, rerr := generate(r.Context(), req.generateRequest)
+	if rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	projection, err := application.ProjectReserves(res.ds, res.line, res.period, date.Month())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, projectionView(projection))
 }
 
 // handleCheck regenerates a run and compares it with the reference the
@@ -268,12 +337,20 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	period, err := req.period()
+	if err == nil {
+		err = application.CheckRealismPeriod(period)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	res, rerr := generate(r.Context(), req.generateRequest)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	result, err := application.RunRealismCheck(res.ds, res.line, res.req.StartYear, res.req.Years, check)
+	result, err := application.RunRealismCheck(res.ds, res.line, res.period, check)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -305,7 +382,11 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
 			return
 		}
-		if err := application.CheckValuationDate(date, req.StartYear); err != nil {
+		period, err := req.period()
+		if err == nil {
+			err = application.CheckValuationDate(date, period)
+		}
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -359,19 +440,39 @@ func downloadName(req generateRequest, date shared.Date) string {
 	return fmt.Sprintf("%s-seed-%s.zip", name, req.Seed)
 }
 
-// checkRunSize rejects a run that would be too large to be a deliberate ask.
-// Lower bounds stay with the use case; these upper bounds are a property of
+// checkRunSize rejects a run too large to be a deliberate ask, and a change
+// over time that does not fit the period, which it needs to size the run. The
+// years it counts are the calendar years the period touches; the lower bounds
+// stay with the period and the use case. The upper bounds are a property of
 // this interface, which is why the CLI does not share them.
-func checkRunSize(l lob.LineOfBusiness, years, initialBookSize int) error {
+//
+// A run simulates its usual book in full before it drops any policy, so that
+// has to fit whatever the changes, as well as the book with them.
+func checkRunSize(l lob.LineOfBusiness, period shared.Period, initialBookSize int) error {
+	years := period.Years()
 	if years > maxYears {
-		return fmt.Errorf("years: must be at most %d, got %d", maxYears, years)
+		return fmt.Errorf("period: covers %d calendar years, more than the limit of %d", years, maxYears)
 	}
 	if initialBookSize > maxInitialBookSize {
 		return fmt.Errorf("initial book size: must be at most %d, got %d", maxInitialBookSize, initialBookSize)
 	}
-	if projected := policy.ProjectedSize(l.Book, years, initialBookSize); projected > maxProjectedPolicies {
-		return fmt.Errorf("run too large: an initial book of %d over %d years at growth %g projects to about %.0f policies, more than the %d limit",
-			initialBookSize, years, l.Book.GrowthFactor, projected, maxProjectedPolicies)
+	for i, c := range l.ChangesOverTime {
+		if c.Factor > maxChangeFactor {
+			return fmt.Errorf("change %d (%s): factor: must be at most %d, got %g", i+1, c.Target, maxChangeFactor, c.Factor)
+		}
+	}
+	schedules, err := l.Schedules(period)
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct {
+		written *shared.Schedule
+		note    string
+	}{{nil, ""}, {schedules.Policies, " with its changes to policies written"}} {
+		if projected := policy.ProjectedSize(l.Book, period.StartYear(), years, initialBookSize, c.written); projected > maxProjectedPolicies {
+			return fmt.Errorf("run too large: an initial book of %d over %d years at growth %g%s projects to about %.0f policies, more than the %d limit",
+				initialBookSize, years, l.Book.GrowthFactor, c.note, projected, maxProjectedPolicies)
+		}
 	}
 	return nil
 }

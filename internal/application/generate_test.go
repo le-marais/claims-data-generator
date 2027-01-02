@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/lob"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
 )
@@ -28,8 +30,7 @@ func request(t *testing.T) application.GenerateRequest {
 	}
 	return application.GenerateRequest{
 		LOB:             l,
-		StartYear:       1998,
-		Years:           3,
+		Period:          shared.CalendarYears(1998, 3),
 		InitialBookSize: 500,
 	}
 }
@@ -81,9 +82,15 @@ func TestGenerateDatasetValidatesRequest(t *testing.T) {
 		mutate func(*application.GenerateRequest)
 		want   string
 	}{
-		{"years", func(r *application.GenerateRequest) { r.Years = 0 }, "years"},
+		{"period", func(r *application.GenerateRequest) { r.Period = shared.CalendarYears(1998, 0) }, "period"},
 		{"book size", func(r *application.GenerateRequest) { r.InitialBookSize = 0 }, "initial book size"},
 		{"lob", func(r *application.GenerateRequest) { r.LOB.Book.Spread = -1 }, "book.spread"},
+		{"change outside the period", func(r *application.GenerateRequest) {
+			r.LOB.ChangesOverTime = []lob.Change{{Target: "third_party_injury", Factor: 2, From: "1997-12"}}
+		}, "change 1 (third_party_injury): starts 1997-12, outside the period 1998-01 to 2000-12"},
+		{"policies change outside the period", func(r *application.GenerateRequest) {
+			r.LOB.ChangesOverTime = []lob.Change{{Target: lob.PoliciesTarget, Factor: 2, From: "2001-01"}}
+		}, "change 1 (policies): starts 2001-01, outside the period 1998-01 to 2000-12"},
 	}
 	for _, c := range cases {
 		req := request(t)

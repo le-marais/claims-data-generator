@@ -4,6 +4,8 @@ import (
 	"math"
 
 	"github.com/le-marais/claimsgen/internal/application"
+	"github.com/le-marais/claimsgen/internal/domain/reserving"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
 
@@ -15,18 +17,28 @@ type lobInfoJSON struct {
 	Basis   string `json:"basis"`
 }
 
+type limitsJSON struct {
+	MaxYears             int    `json:"max_years"`
+	MaxInitialBookSize   int    `json:"max_initial_book_size"`
+	MaxProjectedPolicies int    `json:"max_projected_policies"`
+	MaxChangeFactor      int    `json:"max_change_factor"`
+	DefaultFrom          string `json:"default_from"`
+	DefaultTo            string `json:"default_to"`
+}
+
 type generateResponseJSON struct {
 	Run           runInfoJSON       `json:"run"`
 	Summary       summaryJSON       `json:"summary"`
 	Triangles     trianglesJSON     `json:"triangles"`
 	Distributions distributionsJSON `json:"distributions"`
+	Projection    projectionJSON    `json:"projection"`
 }
 
 type runInfoJSON struct {
 	LOB             string `json:"lob"`
 	Seed            string `json:"seed"`
-	StartYear       int    `json:"start_year"`
-	Years           int    `json:"years"`
+	From            string `json:"from"`
+	To              string `json:"to"`
 	InitialBookSize int    `json:"initial_book_size"`
 	OriginBasis     string `json:"origin_basis"`
 	Policies        int    `json:"policies"`
@@ -41,6 +53,7 @@ type summaryJSON struct {
 
 type summaryRowJSON struct {
 	Year          int      `json:"year"`
+	Label         string   `json:"label"`
 	Policies      int      `json:"policies"`
 	Claims        int      `json:"claims"`
 	NilClaims     int      `json:"nil_claims"`
@@ -58,9 +71,10 @@ type trianglesJSON struct {
 }
 
 type triangleJSON struct {
-	StartYear int         `json:"start_year"`
-	Cells     [][]float64 `json:"cells"`
-	ATA       []*float64  `json:"ata"`
+	// Labels names each row's accident year.
+	Labels []string    `json:"labels"`
+	Cells  [][]float64 `json:"cells"`
+	ATA    []*float64  `json:"ata"`
 }
 
 type distributionsJSON struct {
@@ -79,12 +93,52 @@ type binJSON struct {
 	Count int     `json:"count"`
 }
 
+// projectionJSON is what the reserving methods would have set at a valuation
+// month beside what the claims went on to cost. Amounts are in dollars.
+type projectionJSON struct {
+	Valuation string   `json:"valuation"`
+	Years     []string `json:"years"`
+	// Ages are months from 1 January, one per development column.
+	Ages []int `json:"ages"`
+	// Covers holds the whole book, with an empty section, then each section.
+	Covers []coverJSON `json:"covers"`
+}
+
+// coverJSON is one cover's projection. When Unavailable says why there is
+// none, its lists are empty.
+type coverJSON struct {
+	Section        string    `json:"section"`
+	Unavailable    string    `json:"unavailable"`
+	LatestPaid     []float64 `json:"latest_paid"`
+	LatestIncurred []float64 `json:"latest_incurred"`
+	Actual         []float64 `json:"actual"`
+	ActualReserve  float64   `json:"actual_reserve"`
+	// Paid and Incurred are cumulative: a row per accident year, a cell per
+	// age it has reached.
+	Paid     [][]float64  `json:"paid"`
+	Incurred [][]float64  `json:"incurred"`
+	Methods  []methodJSON `json:"methods"`
+}
+
+type methodJSON struct {
+	ID          string    `json:"id"`
+	Unavailable string    `json:"unavailable"`
+	Ultimates   []float64 `json:"ultimates"`
+	Reserve     float64   `json:"reserve"`
+	Factors     []float64 `json:"factors"`
+	PartFactors []float64 `json:"part_factors"`
+	// LossRatio is Cape Cod's, and null for chain ladder or with no result.
+	LossRatio *float64 `json:"loss_ratio"`
+}
+
 // realismJSON is the outcome of an optional realism check.
 type realismJSON struct {
 	// Reference describes what the run was compared with.
 	Reference referenceJSON `json:"reference"`
 	// Sections names the sections compared, together.
 	Sections []string `json:"sections"`
+	// LeftOut labels the part years the check did not compare.
+	LeftOut []string `json:"left_out"`
 	// PaidShare is those sections' share of the run's gross paid.
 	PaidShare      float64        `json:"paid_share"`
 	PaidATA        []ageCheckJSON `json:"paid_ata"`
@@ -119,26 +173,27 @@ type checkJSON struct {
 	Within bool    `json:"within"`
 }
 
-func buildResponse(req generateRequest, ds application.Dataset, ag application.Aggregates) generateResponseJSON {
+func buildResponse(req generateRequest, ds application.Dataset, ag application.Aggregates, projection application.ReserveProjection) generateResponseJSON {
 	return generateResponseJSON{
 		Run: runInfoJSON{
 			LOB:             req.Params.Name,
 			Seed:            req.Seed,
-			StartYear:       req.StartYear,
-			Years:           req.Years,
+			From:            ag.Period.From.String(),
+			To:              ag.Period.To.String(),
 			InitialBookSize: req.InitialBookSize,
 			OriginBasis:     string(ag.Basis),
 			Policies:        len(ds.Policies),
 			Claims:          len(ds.Claims),
 			Transactions:    len(ds.Transactions),
 		},
-		Summary: summaryView(application.Summarize(ds, req.StartYear, req.Years)),
+		Summary: summaryView(application.Summarize(ds, ag.Period)),
 		Triangles: trianglesJSON{
-			Paid:     triangleView(ag.Annual.Paid),
-			NetPaid:  triangleView(ag.Annual.NetPaid),
-			Incurred: triangleView(ag.Annual.Incurred),
+			Paid:     triangleView(ag.Annual.Paid, ag.Period),
+			NetPaid:  triangleView(ag.Annual.NetPaid, ag.Period),
+			Incurred: triangleView(ag.Annual.Incurred, ag.Period),
 		},
 		Distributions: distributionsView(application.ComputeDistributions(ds)),
+		Projection:    projectionView(projection),
 	}
 }
 
@@ -153,6 +208,7 @@ func summaryView(r application.SummaryReport) summaryJSON {
 func summaryRowView(s application.YearSummary) summaryRowJSON {
 	row := summaryRowJSON{
 		Year:          s.Year,
+		Label:         s.Label,
 		Policies:      s.Policies,
 		Claims:        s.Claims,
 		NilClaims:     s.NilClaims,
@@ -167,9 +223,13 @@ func summaryRowView(s application.YearSummary) summaryRowJSON {
 	return row
 }
 
-// triangleView converts a triangle for JSON: NaN age-to-age factors (ages
-// with no usable data) become null.
-func triangleView(t triangle.Triangle) triangleJSON {
+// triangleView converts an annual triangle of a run of the period for JSON:
+// NaN age-to-age factors (ages with no usable data) become null.
+func triangleView(t triangle.Triangle, p shared.Period) triangleJSON {
+	labels := make([]string, len(t.Cells))
+	for i := range labels {
+		labels[i] = p.YearLabel(t.StartYear + i)
+	}
 	factors := t.ATAFactors()
 	ata := make([]*float64, len(factors))
 	for i, f := range factors {
@@ -178,7 +238,7 @@ func triangleView(t triangle.Triangle) triangleJSON {
 			ata[i] = &v
 		}
 	}
-	return triangleJSON{StartYear: t.StartYear, Cells: t.Cells, ATA: ata}
+	return triangleJSON{Labels: labels, Cells: t.Cells, ATA: ata}
 }
 
 func distributionsView(d application.Distributions) distributionsJSON {
@@ -195,6 +255,48 @@ func histogramView(h application.Histogram) histogramJSON {
 		bins[i] = binJSON{Lo: b.Lo, Hi: b.Hi, Count: b.Count}
 	}
 	return histogramJSON{Bins: bins}
+}
+
+func projectionView(p application.ReserveProjection) projectionJSON {
+	covers := make([]coverJSON, len(p.Covers))
+	for i, c := range p.Covers {
+		covers[i] = coverView(c)
+	}
+	return projectionJSON{Valuation: p.Valuation.String(), Years: p.Years, Ages: p.Ages, Covers: covers}
+}
+
+func coverView(c application.CoverProjection) coverJSON {
+	p := c.Projection
+	methods := make([]methodJSON, len(p.Methods))
+	for i, m := range p.Methods {
+		methods[i] = methodJSON{
+			ID:          m.ID,
+			Unavailable: m.Unavailable,
+			Ultimates:   list(m.Ultimates),
+			Reserve:     m.Reserve,
+			Factors:     list(m.Factors),
+			PartFactors: list(m.PartFactors),
+		}
+		if m.Unavailable == "" && (m.ID == reserving.PaidCapeCod || m.ID == reserving.IncurredCapeCod) {
+			methods[i].LossRatio = &m.LossRatio
+		}
+	}
+	return coverJSON{
+		Section:        c.Section,
+		Unavailable:    c.Unavailable,
+		LatestPaid:     list(p.LatestPaid),
+		LatestIncurred: list(p.LatestIncurred),
+		Actual:         list(p.Actual),
+		ActualReserve:  p.ActualReserve,
+		Paid:           list(c.Paid),
+		Incurred:       list(c.Incurred),
+		Methods:        methods,
+	}
+}
+
+// list makes a nil slice encode as [] rather than null.
+func list[T any](values []T) []T {
+	return append([]T{}, values...)
 }
 
 // finite replaces NaN/±Inf (reachable when no reference band exists) with 0 so
@@ -216,6 +318,7 @@ func checkView(res application.RealismResult) realismJSON {
 	return realismJSON{
 		Reference:   referenceView(res.Reference),
 		Sections:    res.Sections,
+		LeftOut:     list(res.LeftOut),
 		PaidShare:   res.PaidShare,
 		PaidATA:     ageChecksView(r.PaidATA),
 		IncurredATA: ageChecksView(r.IncurredATA),
