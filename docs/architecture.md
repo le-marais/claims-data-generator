@@ -7,7 +7,7 @@ An overview of the code as it is on `main`: what each package owns, how a run fl
 Dependencies point inward: `infrastructure` depends on `application`, which depends on `domain`. The domain imports the standard library only.
 
 ```
-cmd/claimsgen/            CLI entry point: the generate and ui subcommands
+cmd/claimsgen/            CLI entry point: the generate, ui, check and version subcommands; no subcommand is ui
 internal/
   domain/                 the simulation model
     shared/               value objects: Date, Month, Period, Money, daily schedules, mean-one lognormal noise, the RandomSource interface
@@ -24,7 +24,7 @@ internal/
     random/               the RandomSource implementation
     csv/                  writers for the five CSVs
     web/                  HTTP server, JSON view models, form-field registry, embedded static UI
-tools/                    dev-only: README screenshots, the front end's Node tests, the realism check's reference ranges, the Property calibration
+tools/                    dev-only: the release build, README screenshots, the front end's Node tests, the realism check's reference ranges, the Property calibration
 ```
 
 `shared.RandomSource` is the seam between the pure domain and `random.Source`: the domain states the draws it needs, infrastructure supplies them.

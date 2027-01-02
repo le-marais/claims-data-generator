@@ -8,8 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
-	"net/http"
 	"os"
 	"strings"
 
@@ -20,18 +18,21 @@ import (
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
 	"github.com/le-marais/claimsgen/internal/infrastructure/random"
-	"github.com/le-marais/claimsgen/internal/infrastructure/web"
 )
 
-const usage = `usage: claimsgen <command> [flags]
+const usage = `usage: claimsgen [command] [flags]
+
+With no command, claimsgen opens its page in your browser.
 
 Commands:
   generate    generate policies.csv, claims.csv, transactions.csv,
               triangles.csv and exposure.csv
-  ui          serve the browser UI on localhost, which also compares projected
-              reserves with the actual outcome
+  ui          open the browser UI, served on this machine only, which also
+              compares projected reserves with the actual outcome
   check       optionally compare a configuration's claims development with US
               industry data (Schedule P); writes no files
+  version     print the version
+  help        print this text
 
 presets:
   motor-personal           illustrative US personal motor book (the default)
@@ -77,7 +78,9 @@ check flags:
                            calendar years are compared
 
 ui flags:
-  --port N                 port to listen on (default 8080)
+  --port N                 port to listen on (default 8080, or a free port when
+                           that is taken)
+  --no-open                do not open the page in the browser
 `
 
 func main() {
@@ -86,8 +89,8 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprint(stderr, usage)
-		return 2
+		// Double-clicking the program gives it no command.
+		return runUI(nil, stdout, stderr)
 	}
 	switch args[0] {
 	case "generate":
@@ -96,6 +99,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runUI(args[1:], stdout, stderr)
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
+	case "version", "--version":
+		fmt.Fprintf(stdout, "claimsgen %s\n", versionText())
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+		return 0
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -333,25 +342,5 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "%d of %d metrics inside the companies' P5-P95 range\n\n", total-outside, total)
 	fmt.Fprint(stdout, res.Report)
-	return 0
-}
-
-func runUI(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	port := fs.Int("port", 8080, "port to listen on")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
-	if err != nil {
-		fmt.Fprintf(stderr, "claimsgen: cannot listen on port %d (%v); try --port\n", *port, err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "claimsgen ui: http://%s\n", ln.Addr())
-	if err := http.Serve(ln, web.NewServer()); err != nil {
-		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
-		return 1
-	}
 	return 0
 }

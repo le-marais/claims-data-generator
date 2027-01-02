@@ -461,13 +461,6 @@ func TestUnknownCommandFails(t *testing.T) {
 	}
 }
 
-func TestNoCommandFails(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := run(nil, &stdout, &stderr); code == 0 {
-		t.Fatal("expected nonzero exit when no command given")
-	}
-}
-
 func TestUIRejectsBadFlags(t *testing.T) {
 	var stdout, stderr strings.Builder
 	if code := run([]string{"ui", "--bogus"}, &stdout, &stderr); code != 2 {

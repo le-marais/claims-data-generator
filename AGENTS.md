@@ -5,7 +5,8 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 # Commands
 
 - Generate: `go run ./cmd/claimsgen generate --preset motor-personal --out output`
-- UI (port 8080): `go run ./cmd/claimsgen ui`
+- UI (port 8080): `go run ./cmd/claimsgen ui --no-open`; without the flag it opens a browser
+- Build every download: `tools/release/build.sh v0.0.0-test output/dist` into an empty folder
 - Optional realism check: `go run ./cmd/claimsgen check --reference private_passenger_auto --sections third_party_property,third_party_injury`
 - One test: `go test -run TestName ./internal/<package>`
 - Quick golden check: `go test -run TestGolden ./internal/application`
@@ -17,6 +18,7 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 - Never commit to `main`. Put a whole chunk of work (findings, plan, implementation) on one `feature/`, `fix/` or `docs/` branch and in one PR, without stopping for review between steps.
 - The PR title and body become the squash commit: lead with what changed and why, and say which checks ran.
 - Open the PR and stop. The maintainer approves and merges.
+- Never push a version tag: it publishes a release. The maintainer does that.
 - After the merge, remove the worktree and branch, and any `output/`, binary or temporary test you created.
 
 # Conventions

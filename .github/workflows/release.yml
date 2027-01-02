@@ -1,0 +1,111 @@
+name: Release
+
+# A version tag such as v0.1.0 publishes a release; one with a hyphen, such as
+# v0.1.0-rc1, publishes a trial release, which the "latest" links skip. A pull
+# request builds and tries the same downloads and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: build the downloads
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-test' }}
+        run: tools/release/build.sh "$VERSION" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: dist
+          if-no-files-found: error
+
+  try:
+    # Runs each download on the system it is for, and checks that they all
+    # write the same files.
+    name: try (${{ matrix.file }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, file: claimsgen.exe}
+          - {os: windows-11-arm, file: claimsgen-windows-arm64.exe}
+          - {os: macos-latest, file: claimsgen-darwin-arm64.tar.gz}
+          - {os: macos-15-intel, file: claimsgen-darwin-amd64.tar.gz}
+          - {os: ubuntu-latest, file: claimsgen-linux-amd64.tar.gz}
+          - {os: ubuntu-24.04-arm, file: claimsgen-linux-arm64.tar.gz}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+      - name: run it
+        env:
+          FILE: ${{ matrix.file }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-test' }}
+        run: |
+          grep " $FILE\$" SHA256SUMS > sum
+          if command -v sha256sum > /dev/null; then sha256sum -c sum; else shasum -a 256 -c sum; fi
+          case "$FILE" in
+            *.tar.gz) tar -xzf "$FILE" && program=./claimsgen ;;
+            *) program=./$FILE ;;
+          esac
+          test "$("$program" version)" = "claimsgen $VERSION"
+          "$program" generate --preset motor-injury-surge --initial-book-size 500 --out book
+          cat book/policies.csv book/claims.csv book/transactions.csv book/triangles.csv book/exposure.csv > all
+          if command -v sha256sum > /dev/null; then sha256sum < all; else shasum -a 256 < all; fi | cut -d ' ' -f 1 > "digest-$FILE.txt"
+          cat "digest-$FILE.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.file }}
+          path: digest-*.txt
+
+  same:
+    name: every download writes the same files
+    needs: try
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          merge-multiple: true
+      - run: |
+          test "$(ls digest-*.txt | wc -l)" -eq 6
+          test "$(cat digest-*.txt | sort -u | wc -l)" -eq 1
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [checks, same]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: dist
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          trial=
+          case "$TAG" in *-*) trial=--prerelease ;; esac
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $trial
