@@ -19,17 +19,6 @@ worth addressing soon, **low** fix when touching the area.
 - Action: if very small initial estimates ever become common, revisit the
   runoff's sub-cent behavior more broadly.
 
-## 2. D-4 (medium) - the CAS data is still in the git history
-
-- Where: every commit from the first up to the one that removed
-  `data/reference/schedule p/`.
-- The current tree holds only derived ranges, but the files can still be fetched
-  from the public repository's history. The CAS page states no licence for the
-  data, and the CAS website's general terms (https://www.casact.org/terms-use)
-  ask for written permission beyond personal, noncommercial research. They do not
-  mention these data sets, so whether they apply is unclear.
-- Action: get the CAS's permission, or publish from a history without the files.
-
 ## Exposure milestone (conditional)
 
 The security review's low rating depends on the tool staying loopback-only and
