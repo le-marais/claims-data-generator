@@ -48,7 +48,7 @@ random.NewSource(seed)
                 application.Dataset{Policies, Claims, Transactions}
 ```
 
-The stages simulate the whole calendar years the period touches. `policy.WrittenFor` then keeps the policies that can cover the period's months, and `claim.OccurringIn` the claims occurring in them, renumbering those. So two periods touching the same calendar years share their common months. A book with annual binders skips both, keeping everything, and needs whole calendar years.
+The stages simulate the whole calendar years the period touches. `policy.WrittenFor` then keeps the policies that can cover the period's months, and `claim.OccurringIn` the claims occurring in them, renumbering those. So two periods touching the same calendar years, with their changes over time on the same dates, share their common months. A book with annual binders skips both, keeping everything, and needs whole calendar years.
 
 The claim and reopen stages fix every claim's true cost before any case estimate or payment is drawn. The later stages decide how that cost is reserved and when it is paid, never its amount. The context is checked between stages only, so cancellation never reaches into the domain or changes the output.
 
