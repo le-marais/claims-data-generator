@@ -106,14 +106,26 @@ Factors: paid and incurred age-to-age factors, and each Cape Cod loss ratio
 
 - **Valued at** is any month end in the period, by default the last. The Download control offers the same month choice, plus fully developed.
 - **Cover** is the whole book or one section. Switching it does not rerun anything.
-- **Accident years** are 12-month blocks counted back from the valuation month **(call)**, so ages are 12, 24, 36 months. At a December valuation they are calendar years; at September they are years to September.
-- **A short oldest block (call):** when the months do not divide into whole years, the oldest block is short. It is shown, labelled, and counted in the actual, but left out of the factors and the Cape Cod loss ratio, where a few months of claims would otherwise set the last factor on their own. Its ultimate is its latest amount, as there is no older block to develop it from.
+- **Accident years are calendar years**, January to December, always. The maintainer ruled out rolling 12-month years. When the valuation month is not December, the last accident year holds fewer months than the rest, and is labelled, such as `2026 (Jan-Sep)`.
+- **Columns (call):** every accident year is read at the valuation month of each year, so at September the ages are 9, 21, 33 months from 1 January, and at December 12, 24, 36. Year-end columns with only the latest diagonal stopping at September are wrong here: they compare 9 months of payments with 12.
+- **The part year (call):** at 9 months every year holds January to September claims only, but at 21 months an earlier year holds its whole year. So the part year is developed with factors from the January to September claims of earlier years, and the full years with factors from all their claims. Both sets are shown. The part year's premium is what it has earned by the valuation month.
+- **A part first year (call):** when From is not January, the first accident year is short. It is shown, labelled, and counted in the actual, but left out of the factors and the Cape Cod loss ratio, where a few months of claims would otherwise set the last factor on their own. Its ultimate is its latest amount, as there is no older year to develop it from.
+
+```
+Valued at Sep 2026      months from 1 January
+Accident year             9      21      33   ...
+2024                    x.x     x.x     x.x
+2025                    x.x     x.x
+2026 (Jan-Sep)          x.x
+Factor, full years         x.xxx   x.xxx
+Factor, Jan-Sep claims     x.xxx   x.xxx
+```
 - **Basis:** amounts are gross of salvage and subrogation throughout, so one actual serves all four methods **(call)**. Incurred is gross paid plus case outstanding.
 - **Actual** is what claims occurring by the valuation date go on to cost in total, reopenings and unreported claims included, less what was paid by then.
 - **Chain ladder:** volume-weighted all-year age-to-age factors, no tail. Ultimate is the latest amount times the cumulative factor.
 - **Cape Cod:** the loss ratio is the sum of latest amounts over the sum of earned premium times percent developed, where percent developed is one over the cumulative factor. Ultimate is the latest amount plus loss ratio times earned premium times percent undeveloped. No trend or on-levelling. A section uses its own premium.
 - **Reserve** is a method's ultimate less gross paid to date, for paid and incurred methods alike.
-- A factor with nothing to divide by is 1. Fewer than two full blocks, no earned premium, or a binder book shows a sentence saying why there is no result, not a zero or a blank.
+- A factor with nothing to divide by is 1. No full accident year before the valuation year, no earned premium, or a binder book shows a sentence saying why there is no result, not a zero or a blank.
 - **Last run** is the run the page showed before this one, at the same valuation month and cover. It is blank on the first run, or when that month was outside the last run's period. The browser holds it; nothing is stored between visits. The line beneath lists the settings that differ.
 - A short note on the tab says: the methods are applied mechanically with no judgement; the actual is only what this simulation did; and one run is partly luck, so try another seed before trusting a small difference.
 
@@ -125,6 +137,10 @@ A prototype outside the repo gave these reserves for `motor-injury-surge`, seed 
 | --- | --- | --- | --- | --- | --- |
 | Whole book | 12.78 | 9.01 | 11.87 | 8.64 | 11.65 |
 | Injury | 8.08 | 7.26 | 8.06 | 4.97 | 7.01 |
+
+The same run valued at September 2007, whole book: actual 12.55, paid chain ladder 8.84, incurred chain ladder 11.70, paid Cape Cod 8.67, incurred Cape Cod 11.49.
+
+Why the columns follow the valuation month: across four seeds of `motor-personal` valued at September 2026, year-end columns put paid chain ladder 25% to 43% short, and same-month columns between 17% short and 5% over.
 
 Whole-book paid chain ladder error against the surge's final factor, same run: -6% at 1.0, -15% at 1.5, -24% at 2.0, -30% at 2.5, -35% at 3.0. Across three seeds of `motor-personal` the same method landed between -17% and +8%, which is why the note about luck matters.
 
