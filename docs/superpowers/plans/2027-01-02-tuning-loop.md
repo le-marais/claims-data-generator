@@ -99,7 +99,7 @@ Decisions: domain simulators keep their `startYear, years` arguments, called wit
 
 ### Task 3: Choose the period in the browser and on the command line
 
-**Files:** Modify `cmd/claimsgen/main.go`, `main_test.go`; `internal/infrastructure/web/{server,viewmodel}.go`, `server_test.go`; `static/index.html`, `static/app.js`, `static/style.css`. Create `static/months.js`, `tools/ui-tests/months.test.js`. Modify `.github/workflows/ci.yml` (one step in the `test` job: `node --test tools/ui-tests/`).
+**Files:** Modify `cmd/claimsgen/main.go`, `main_test.go`; `internal/infrastructure/web/{server,viewmodel}.go`, `server_test.go`; `static/index.html`, `static/app.js`, `static/style.css`. Create `static/months.js`, `tools/ui-tests/months.test.js`. Modify `.github/workflows/ci.yml` (one step in the `test` job: `node --test tools/ui-tests/*.test.js`).
 
 **Produces:**
 - Flags `--from` and `--to` (`YYYY-MM`), defaults from `application.DefaultPeriod`; `--start-year` and `--years` are gone.
@@ -109,7 +109,7 @@ Decisions: domain simulators keep their `startYear, years` arguments, called wit
 Decisions: a month picker is a month `<select>` beside a year number input, built by `monthField(id, value)` in `app.js`, because Firefox and Safari do not support `<input type="month">`. `maxYears` stays 100 and counts calendar years touched. The Download control lists fully developed, then every month of the period, latest first, sending `valuation_date` as the month end. Binder books cannot be reached from the page, so need nothing here.
 
 - [ ] **Step 1:** Tests: CLI default run is byte-identical to `--from 2017-01 --to 2026-12`; `--from 2017-02 --to 2017-01`, `--from 2017` and `--to 2017-13` exit 2 with `period` or the flag's name in stderr; the same bodies give a 400; a body with `start_year` gives a 400; download at `2026-09-30` matches the CLI's `--valuation-date 2026-09-30`; `/api/limits` returns `2017-01` and `2026-12`. Node tests for the five `months.js` functions, including year ends and a leap February.
-- [ ] **Step 2:** Run `go test ./cmd/... ./internal/infrastructure/web` and `node --test tools/ui-tests/`: FAIL. Implement; update existing tests to the new fields. Run again: PASS.
+- [ ] **Step 2:** Run `go test ./cmd/... ./internal/infrastructure/web` and `node --test tools/ui-tests/*.test.js`: FAIL. Implement; update existing tests to the new fields. Run again: PASS.
 - [ ] **Step 3:** Start the page on a spare port and confirm with HTTP requests that it serves and that a 2017-07 to 2026-09 run returns labels `2017 (Jul-Dec)` and `2026 (Jan-Sep)`.
 - [ ] **Step 4:** Commit: `Choose the period by month`.
 
@@ -297,4 +297,4 @@ Note on the tab: "These methods are applied mechanically, with no actuarial judg
 - [ ] **Step 1:** Update every mention of the years, `--start-year`, `--years`, `frequency_changes` and the surge's 2006 and 2007. README: the default period, the flags table, a short section on changes over time and one on projected vs actual, and the valuation example at `2026-12-31`. `model.md`: the period, both kinds of change, and the methods with their limits. `architecture.md`: the new package, types and endpoint. `mission.md`: what it does. AGENTS.md's examples must still run.
 - [ ] **Step 2:** `grep -rnE "start-year|--years|frequency_changes|FrequencyChange|start_year" --include=* . ` outside `.git` and `docs/superpowers/specs` finds nothing stale. Run each README command.
 - [ ] **Step 3:** Regenerate the screenshots, adding `ui-projection.png`. The tool needs Chrome, which is not installed here: if it cannot run, leave the images, say so in the report, and do not fake them.
-- [ ] **Step 4:** Delete this plan. Run `gofmt -l .`, `go vet ./...`, `go test ./...`, `node --test tools/ui-tests/`. Commit: `Describe the period, changes over time and projected vs actual`.
+- [ ] **Step 4:** Delete this plan. Run `gofmt -l .`, `go vet ./...`, `go test ./...`, `node --test tools/ui-tests/*.test.js`. Commit: `Describe the period, changes over time and projected vs actual`.
