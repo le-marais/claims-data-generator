@@ -26,9 +26,9 @@ Claim events are driven by exposure and policy details, report and settlement la
 
 Every claim runs to closure - there is no valuation date - so the fully developed data supports out-of-sample testing of reserving methods. The same seed and parameters always produce byte-identical output.
 
-The engine is parameterized per line of business. Personal motor and commercial motor ship as embedded presets; a new class is a YAML file. Shipped presets are standard classes that match the CAS Schedule P lines, so each can be calibrated against its own reference.
+The engine is parameterized per line of business. Personal motor and commercial motor ship as embedded presets, with a demo of an injury claims surge; a new class is a YAML file. The presets are illustrative whole books, not industry averages. Their liability sections are calibrated to develop like the matching CAS Schedule P auto line; their frequencies, severities and physical damage are judgement, and each preset says so.
 
-It runs as a CLI (`claimsgen generate`) or as a local browser UI (`claimsgen ui`) that also shows summary stats, triangles, distributions and a realism check.
+It runs as a CLI (`claimsgen generate`) or as a local browser UI (`claimsgen ui`) that also describes each preset and shows summary stats, triangles and distributions. An optional realism check compares a run's development and loss ratio with Schedule P companies, on the reference and sections the user chooses.
 
 ## Differentiators
 
@@ -40,8 +40,10 @@ It runs as a CLI (`claimsgen generate`) or as a local browser UI (`claimsgen ui`
 
 A user can generate a realistic personal or commercial motor dataset on their own machine and feed it into a reserving model, study or demonstration without manual fixes.
 
-Realism is measured against Schedule P: the third-party (liability) sections of each shipped preset must sit inside the P5-P95 bands of its line's reference companies, private passenger auto liability for personal motor and commercial auto liability for commercial motor.
+A first-time user can tell what each preset represents, which of its numbers are calibrated and which are judgement, and that the output is fully developed.
+
+The third-party (liability) sections of each shipped preset stay inside the P5-P95 bands of the matching Schedule P companies, private passenger auto liability for personal motor and commercial auto liability for commercial motor. That is a test of the presets, not a requirement on a user's own configuration.
 
 ## Next
 
-More lines of business, each a standard class matching a CAS Schedule P line. Personal and commercial motor are the two auto lines; whether the engine extends to the long-tail lines is a later question. See `docs/roadmap.md` for status and sequencing.
+An extract at a valuation date, then more lines of business, each a standard class with a CAS Schedule P line to calibrate its liability development against. Personal and commercial motor are the two auto lines; whether the engine extends to the long-tail lines is a later question. See `docs/roadmap.md` for status and sequencing.

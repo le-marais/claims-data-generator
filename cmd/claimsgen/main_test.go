@@ -212,6 +212,40 @@ func TestGenerateRejectsAnUnknownPreset(t *testing.T) {
 	}
 }
 
+func TestCheckComparesAConfigWithAReference(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	args := []string{"check", "--config", filepath.Join("..", "..", "internal", "infrastructure", "config", "motor-personal.yaml"),
+		"--reference", "private_passenger_auto", "--sections", "third_party_property, third_party_injury",
+		"--years", "2", "--initial-book-size", "300"}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	for _, want := range []string{"45 companies", "sections compared: third_party_property, third_party_injury", "of the run's gross paid", "metrics inside", "ultimate loss ratio"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout should mention %q:\n%s", want, stdout.String())
+		}
+	}
+}
+
+func TestCheckRejectsABadChoice(t *testing.T) {
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no reference":    {[]string{"--sections", "third_party_injury"}, "private_passenger_auto"},
+		"no sections":     {[]string{"--reference", "commercial_auto"}, "at least one"},
+		"unknown section": {[]string{"--reference", "commercial_auto", "--sections", "hull"}, "hull"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"check"}, c.args...), &stdout, &stderr); code != 2 {
+			t.Errorf("%s: exit code = %d, want 2", name, code)
+		}
+		if !strings.Contains(stderr.String(), c.want) {
+			t.Errorf("%s: stderr %q should mention %q", name, stderr.String(), c.want)
+		}
+	}
+}
+
 func TestUnknownCommandFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"frobnicate"}, &stdout, &stderr); code == 0 {

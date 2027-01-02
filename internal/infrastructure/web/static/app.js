@@ -11,7 +11,7 @@ const fmtInt = new Intl.NumberFormat("en-US");
 const fmtMoney = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 let preset = null; // defaults for the selected LoB, as served by the API
-let presetId = null; // the preset those defaults came from, which decides how a run is scored
+let lobs = []; // the presets and their descriptions
 
 async function fetchJSON(url, options) {
   const res = await fetch(url, options);
@@ -35,7 +35,7 @@ function showError(msg) {
 const clearError = () => { $("#error-banner").hidden = true; };
 
 async function loadLOBs() {
-  const lobs = await fetchJSON("/api/lobs");
+  lobs = await fetchJSON("/api/lobs");
   const select = $("#lob-select");
   select.replaceChildren(...lobs.map((l) => {
     const option = document.createElement("option");
@@ -53,8 +53,85 @@ async function loadFields() {
 
 async function loadPreset(id) {
   preset = await fetchJSON(`/api/lobs/${encodeURIComponent(id)}/preset`);
-  presetId = id;
   buildParamsForm();
+  renderPresetOverview(lobs.find((l) => l.id === id));
+}
+
+// Preset overview -------------------------------------------------------------
+
+// The descriptions come from the preset registry; the figures are read from
+// the preset's own parameters, so they always match what it generates.
+function renderPresetOverview(info) {
+  const facts = document.createElement("dl");
+  for (const [term, text] of [["Market", info.market], ["Where the numbers come from", info.basis], ["Book", bookFacts()]]) {
+    const dt = document.createElement("dt");
+    dt.textContent = term;
+    const dd = document.createElement("dd");
+    dd.textContent = text;
+    facts.append(dt, dd);
+  }
+  const summary = document.createElement("p");
+  summary.textContent = info.summary;
+  const wrap = document.createElement("div");
+  wrap.className = "triangle-wrap";
+  wrap.append(sectionDefaults());
+  $("#preset-name").textContent = info.name;
+  $("#preset-body").replaceChildren(summary, facts, wrap);
+  $("#preset-overview").hidden = false;
+  $("#preset-overview").open = true;
+}
+
+const fmtPercent = (v) => `${Number((v * 100).toFixed(1))}%`;
+const fmtDollars = (v) => `$${fmtMoney.format(v)}`;
+
+function bookFacts() {
+  const { book, pricing, claims } = preset;
+  const excesses = book.excess_choices.map((e) => e.value);
+  return `Median sum insured ${fmtDollars(book.sum_insured_median)}, excess ${fmtDollars(Math.min(...excesses))} to ${fmtDollars(Math.max(...excesses))}, ` +
+    `growth ${fmtPercent(book.growth_factor - 1)} a year, claims inflation ${fmtPercent(claims.inflation.mean - 1)} a year, ` +
+    `target loss ratio ${fmtPercent(pricing.target_loss_ratio)}.`;
+}
+
+// typicalLoss is the median ground-up loss of a section in start-year
+// dollars. A lognormal body under a Pareto tail has a median near the body's.
+function typicalLoss(severity) {
+  switch (severity.kind) {
+    case "sum_insured_lognormal": return severity.median_fraction * preset.book.sum_insured_median;
+    case "pareto": return severity.scale * 2 ** (1 / severity.alpha);
+    default: return severity.median;
+  }
+}
+
+function sectionDefaults() {
+  const table = document.createElement("table");
+  table.className = "data-table";
+  const head = table.createTHead().insertRow();
+  head.append(
+    th("Section of cover"),
+    th("Claims per 1,000 policy-years", "At a risk factor of 1, before losses below the excess drop out."),
+    th("Typical loss", "Approximate median loss before excess, in start-year dollars."),
+    th("Most paid per claim"),
+    th("Average time to settle", "Report to close for a claim of typical size. Larger claims take longer."),
+  );
+  const body = table.createTBody();
+  for (const s of preset.claims.sections) {
+    const frequency = s.events?.per_year ? s.events.per_year * s.events.hit_share : s.base_frequency;
+    const capped = s.severity.kind === "sum_insured_lognormal" ? "Sum insured" : "No limit";
+    const row = body.insertRow();
+    row.append(th(sectionLabel(s.name)));
+    for (const text of [
+      Number((frequency * 1000).toFixed(1)),
+      fmtDollars(typicalLoss(s.severity)),
+      s.limit ? fmtDollars(s.limit) : capped,
+      `${fmtInt.format(s.close_lag.mean_days)} days`,
+    ]) row.insertCell().textContent = text;
+  }
+  return table;
+}
+
+function sectionLabel(name) {
+  const text = name.replaceAll("_", " ");
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 // The server caps run size; mirroring the caps as input bounds turns a
@@ -200,7 +277,6 @@ async function generate(event) {
       years: Number($("#years").value),
       initial_book_size: Number($("#initial-book-size").value),
       origin_basis: $("#origin-basis").value,
-      preset: presetId,
       params: collectParams(),
     };
     const run = await fetchJSON("/api/generate", {
@@ -209,8 +285,8 @@ async function generate(event) {
       body: JSON.stringify(body),
       signal: inFlight.signal,
     });
-    renderResults(run);
     shownRun = body;
+    renderResults(run);
     markStale(false);
   } catch (e) {
     // An abort is the user's own doing, so it is reported as a state, not a
@@ -269,7 +345,8 @@ function renderResults(run) {
   renderSummary(run.summary);
   renderTriangles(run.triangles);
   renderDistributions(run.distributions);
-  renderRealism(run.realism);
+  resetCheck();
+  $("#preset-overview").open = false;
 }
 
 function renderRunHeader(run) {
@@ -498,31 +575,92 @@ function histogramCard(title, hist, formatX) {
   return card;
 }
 
-// Realism tab -----------------------------------------------------------------
+// Realism check tab -----------------------------------------------------------
 
-function renderRealism(r) {
-  const panel = $("#tab-realism");
-  panel.replaceChildren();
-  const banner = document.createElement("div");
-  if (!r.scored) {
-    banner.className = "banner banner-neutral";
-    banner.textContent = `Not scored - ${r.note}`;
-    panel.append(banner);
+async function loadReferences() {
+  const refs = await fetchJSON("/api/references");
+  const choose = document.createElement("option");
+  choose.value = "";
+  choose.textContent = "Choose a reference";
+  $("#check-reference").replaceChildren(choose, ...refs.map((r) => {
+    const option = document.createElement("option");
+    option.value = r.id;
+    option.textContent = `US ${r.label}, ${r.companies} companies`;
+    return option;
+  }));
+}
+
+// A new run clears the last check, which was of another run, and offers the
+// new run's sections, keeping the ones already ticked.
+function resetCheck() {
+  const ticked = new Set(checkedSections());
+  $("#check-sections").replaceChildren(...shownRun.params.claims.sections.map((s) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = s.name;
+    box.checked = ticked.has(s.name);
+    label.append(box, sectionLabel(s.name));
+    return label;
+  }));
+  $("#check-result").replaceChildren();
+  $("#check-error").hidden = true;
+}
+
+function checkedSections() {
+  return [...$("#check-sections").querySelectorAll("input:checked")].map((i) => i.value);
+}
+
+// runCheck sends the run on screen again with the chosen reference and
+// sections; the server regenerates it from its seed and parameters.
+async function runCheck(event) {
+  event.preventDefault();
+  const error = $("#check-error");
+  error.hidden = true;
+  const sections = checkedSections();
+  if (sections.length === 0) {
+    error.textContent = "Choose at least one section to compare.";
+    error.hidden = false;
     return;
   }
-  banner.className = `banner ${r.pass ? "banner-pass" : "banner-fail"}`;
-  banner.textContent = r.pass
-    ? "✓ Pass - every metric inside the Schedule P P5-P95 reference band"
-    : "✗ Fail - some metrics fall outside the Schedule P P5-P95 reference band";
+  const run = shownRun;
+  const btn = $("#check-btn");
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  try {
+    const result = await fetchJSON("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...run, reference: $("#check-reference").value, sections }),
+    });
+    // A run generated meanwhile has replaced the one this result is for.
+    if (run === shownRun) renderCheck(result);
+  } catch (e) {
+    if (run === shownRun) {
+      error.textContent = `Check failed: ${e.message}`;
+      error.hidden = false;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run check";
+  }
+}
+
+function renderCheck(r) {
+  const panel = $("#check-result");
+  panel.replaceChildren();
+  const checks = [...(r.paid_ata || []), ...(r.incurred_ata || []), ...(r.paid_shares || []), r.loss_ratio, r.loss_ratio_drift];
+  const inside = checks.filter((c) => c.within).length;
+  const banner = document.createElement("div");
+  banner.className = `banner ${inside === checks.length ? "banner-pass" : "banner-neutral"}`;
+  banner.textContent = `${inside} of ${checks.length} metrics inside the companies' P5-P95 range`;
   const scope = document.createElement("p");
   scope.className = "empty-note";
   const ref = r.reference;
-  const pool = `The reference companies are the ${ref.companies} with steady premium and reinsurance that write at least $${ref.min_premium / 1e6}m a year.`;
-  const names = (r.sections || []).map((s) => s.replaceAll("_", " "));
-  const scored = names.length
-    ? `Scored on the ${names.join(" and ")} ${names.length > 1 ? "sections" : "section"} alone, their claims against their share of premium: the Schedule P ${ref.label} reference has no physical damage in it, so the preset scores these sections against it. ${pool}`
-    : `Scored on the whole book against the Schedule P ${ref.label} reference. ${pool}`;
-  scope.textContent = `${scored} Reference incurred is Schedule P incurred less its bulk and IBNR reserves, as Meyers (2015) defines it, so it compares with generated paid plus case. The loss ratio band uses each company's reported incurred loss ratio at age 10. The drift band is each company's drift over the reference median, which leaves out the market cycle the companies share.`;
+  const names = r.sections.map((s) => s.replaceAll("_", " "));
+  scope.textContent = `Covers ${Math.round(r.paid_share * 100)}% of this run's gross paid: ${names.join(" and ")}, against their own share of premium. It says nothing about the rest of the book, or about claim frequency and size on their own. ` +
+    `The reference is ${ref.companies} US ${ref.label} companies with steady premium and reinsurance that write at least $${ref.min_premium / 1e6}m a year. ` +
+    `Reference incurred is Schedule P incurred less its bulk and IBNR reserves, as Meyers (2015) defines it, so it compares with generated paid plus case. The loss ratio range uses each company's reported incurred loss ratio at age 10. The drift range is each company's drift over the reference median, which leaves out the market cycle the companies share.`;
   panel.append(
     banner,
     scope,
@@ -592,12 +730,17 @@ function initTabs() {
 }
 
 $("#config-form").addEventListener("submit", generate);
+// An invalid field in the closed parameter panel would block Generate with
+// nothing on screen to say why, so open the panel. invalid does not bubble.
+$("#params-details").addEventListener("invalid", () => { $("#params-details").open = true; }, true);
 $("#cancel-btn").addEventListener("click", () => inFlight?.abort());
 $("#download-btn").addEventListener("click", download);
+$("#check-form").addEventListener("submit", runCheck);
 $("#reset-params").addEventListener("click", () => {
   if (!preset) { showError("Preset failed to load — reload the page."); return; }
   try { buildParamsForm(); } catch (e) { showError(e.message); }
 });
 initTabs();
 loadLimits().catch((e) => showError(e.message));
+loadReferences().catch((e) => showError(e.message));
 loadFields().then(loadLOBs).catch((e) => showError(e.message));

@@ -1,8 +1,8 @@
 # Commercial motor (commercial auto) insurance preset: a book of fleets.
 # The preset is calibrated against Schedule P Part 1C, commercial auto/truck
-# liability (data/reference/schedule p/comauto_pos_98-07.csv, the 42
-# companies application.CommercialAutoCriteria selects). The preset registry
-# (internal/infrastructure/config) scores the two third-party sections,
+# liability (data/reference/schedule p/comauto_pos_98-07.csv, the 41
+# companies application.CommercialAutoCriteria selects). TestPresetsAreRealistic
+# (internal/application) scores the two third-party sections,
 # property damage and injury, together against it: their claims against their
 # share of premium. Part 1C has no physical damage in it, so own damage is
 # not scored. Commercial auto settles more slowly than personal auto: Part 1C
@@ -128,7 +128,7 @@ claims:
     # damage's frequency and severity it carries about 60% of the liability
     # cost.
     # Its lags carry Part 1C's development and were set by calibration
-    # against the 42-company pool. close_lag mean_days 900 with shape 5.0, a
+    # against the 41-company pool. close_lag mean_days 900 with shape 5.0, a
     # tight gamma, keeps the paid pattern near the pool's median through age
     # 5 without the long tail that put paid development at ages 8-10 above
     # its band; report_lag sigma 1.3 and size_elasticity 0.05 trim the tail

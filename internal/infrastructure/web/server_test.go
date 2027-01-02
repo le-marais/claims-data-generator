@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -68,7 +67,7 @@ func TestLOBList(t *testing.T) {
 	want := []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
-	}{{"motor-personal", "Motor personal"}, {"motor-commercial", "Motor commercial"}, {"motor", "Motor segmentation demo"}}
+	}{{"motor-personal", "Personal motor (illustrative, US)"}, {"motor-commercial", "Commercial motor fleet (illustrative, US)"}, {"motor-injury-surge", "Injury surge demo"}}
 	if !reflect.DeepEqual(lobs, want) {
 		t.Fatalf("lobs = %+v, want %+v", lobs, want)
 	}
@@ -113,18 +112,15 @@ func generateBody(t *testing.T) map[string]any {
 		"start_year":        1998,
 		"years":             2,
 		"initial_book_size": 300,
-		"preset":            "motor-personal",
 		"params":            params,
 	}
 }
 
-// realismOf posts a run and returns its realism view.
-func realismOf(t *testing.T, body map[string]any) (r struct {
-	Scored    bool     `json:"scored"`
-	Note      string   `json:"note"`
-	Pass      bool     `json:"pass"`
+type checkResponse struct {
 	Sections  []string `json:"sections"`
+	PaidShare float64  `json:"paid_share"`
 	Reference struct {
+		ID         string  `json:"id"`
 		Label      string  `json:"label"`
 		Companies  int     `json:"companies"`
 		MinPremium float64 `json:"min_premium"`
@@ -132,75 +128,113 @@ func realismOf(t *testing.T, body map[string]any) (r struct {
 	PaidATA []struct {
 		Age int `json:"age"`
 	} `json:"paid_ata"`
-}) {
+	PaidShares []struct {
+		Age int `json:"age"`
+	} `json:"paid_shares"`
+	LossRatio struct {
+		Value float64 `json:"value"`
+	} `json:"loss_ratio"`
+	LossRatioDrift struct {
+		Value float64 `json:"value"`
+	} `json:"loss_ratio_drift"`
+}
+
+// checkBody is generateBody's run with a check of its liability sections.
+func checkBody(t *testing.T) map[string]any {
 	t.Helper()
-	rec := do(t, newTestServer(t), "POST", "/api/generate", body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	body := generateBody(t)
+	body["reference"] = "private_passenger_auto"
+	body["sections"] = []string{"third_party_property", "third_party_injury"}
+	return body
+}
+
+// A check compares the run with the reference and sections the user chose,
+// whatever preset the parameters came from.
+func TestCheckUsesTheChosenReferenceAndSections(t *testing.T) {
+	commercial := checkBody(t)
+	commercial["reference"] = "commercial_auto"
+	commercial["sections"] = []string{"third_party_injury"}
+	for name, c := range map[string]struct {
+		body      map[string]any
+		label     string
+		companies int
+		minimum   float64
+		sections  []string
+	}{
+		"personal reference":   {checkBody(t), "private passenger auto liability", 45, 5e6, []string{"third_party_property", "third_party_injury"}},
+		"commercial reference": {commercial, "commercial auto liability", 41, 1e6, []string{"third_party_injury"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := do(t, newTestServer(t), "POST", "/api/check", c.body)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			var r checkResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+				t.Fatal(err)
+			}
+			if r.Reference.Label != c.label || r.Reference.Companies != c.companies || r.Reference.MinPremium != c.minimum {
+				t.Errorf("reference = %+v, want %s, %d companies of $%.0f a year and up", r.Reference, c.label, c.companies, c.minimum)
+			}
+			if !reflect.DeepEqual(r.Sections, c.sections) {
+				t.Errorf("sections = %v, want %v", r.Sections, c.sections)
+			}
+			if r.PaidShare <= 0 || r.PaidShare >= 1 {
+				t.Errorf("paid_share = %v, want a proper share", r.PaidShare)
+			}
+			if len(r.PaidATA) == 0 || r.LossRatio.Value <= 0 || r.LossRatioDrift.Value <= 0 {
+				t.Errorf("check = %+v, want paid factors, a loss ratio and a drift", r)
+			}
+			if len(r.PaidShares) != 9 || r.PaidShares[0].Age != 1 {
+				t.Errorf("paid_shares = %+v, want ages 1-9", r.PaidShares)
+			}
+		})
 	}
-	var resp struct {
-		Realism json.RawMessage `json:"realism"`
+}
+
+func TestCheckRejectsABadChoice(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(map[string]any)
+		want string
+	}{
+		"no reference":      {func(b map[string]any) { delete(b, "reference") }, "private_passenger_auto"},
+		"unknown reference": {func(b map[string]any) { b["reference"] = "hull" }, "hull"},
+		"no sections":       {func(b map[string]any) { b["sections"] = []string{} }, "at least one"},
+		"unknown section":   {func(b map[string]any) { b["sections"] = []string{"hull"} }, "hull"},
+		"invalid run":       {func(b map[string]any) { b["years"] = 0 }, "years"},
+	} {
+		body := checkBody(t)
+		c.edit(body)
+		rec := do(t, newTestServer(t), "POST", "/api/check", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%s: status = %d, body = %s; want a 400 mentioning %q", name, rec.Code, rec.Body.String(), c.want)
+		}
 	}
+}
+
+// The check is optional: generating a run does not make one.
+func TestGenerateDoesNotCheckTheRun(t *testing.T) {
+	rec := do(t, newTestServer(t), "POST", "/api/generate", generateBody(t))
+	var resp map[string]json.RawMessage
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(resp.Realism, &r); err != nil {
+	if _, ok := resp["realism"]; ok || rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, realism present = %v; want a run with no check", rec.Code, ok)
+	}
+}
+
+func TestReferencesEndpoint(t *testing.T) {
+	rec := do(t, newTestServer(t), "GET", "/api/references", nil)
+	var refs []struct {
+		ID        string `json:"id"`
+		Companies int    `json:"companies"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refs); err != nil {
 		t.Fatal(err)
 	}
-	return r
-}
-
-// A run is scored against the reference pool of the preset it names.
-func TestGenerateScoresAgainstThePresetPool(t *testing.T) {
-	r := realismOf(t, generateBody(t))
-	if !r.Scored || r.Note != "" {
-		t.Fatalf("scored = %v, note = %q; want scored with no note", r.Scored, r.Note)
-	}
-	if r.Reference.Label != "private passenger auto liability" || r.Reference.Companies != 45 || r.Reference.MinPremium != 5e6 {
-		t.Fatalf("reference = %+v, want the 45 private passenger auto companies of $5m a year and up", r.Reference)
-	}
-}
-
-// A commercial motor run is scored against the commercial auto pool.
-func TestGenerateScoresCommercialAgainstItsPool(t *testing.T) {
-	body := generateBody(t)
-	params, err := config.PresetParams("motor-commercial")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body["preset"], body["params"], body["initial_book_size"] = "motor-commercial", params, 100
-	r := realismOf(t, body)
-	if !r.Scored || r.Reference.Label != "commercial auto liability" || r.Reference.Companies != 41 || r.Reference.MinPremium != 1e6 {
-		t.Fatalf("realism = %+v, want scored against the 41 commercial auto companies of $1m a year and up", r)
-	}
-}
-
-// A run that names no preset, or whose parameters lack a section its preset
-// scores, has nothing to score against, and says so.
-func TestGenerateWithoutAReferenceIsNotScored(t *testing.T) {
-	noPreset := generateBody(t)
-	delete(noPreset, "preset")
-	renamed := generateBody(t)
-	params := renamed["params"].(config.LOBParams)
-	params.Claims.Sections = slices.Clone(params.Claims.Sections)
-	params.Pricing.Sections = slices.Clone(params.Pricing.Sections)
-	params.Claims.Sections[2].Name = "bodily_injury"
-	params.Pricing.Sections[2].Name = "bodily_injury"
-	renamed["params"] = params
-	for name, c := range map[string]struct {
-		body map[string]any
-		note string
-	}{
-		"no preset":       {noPreset, "no preset"},
-		"missing section": {renamed, "third_party_injury"},
-	} {
-		r := realismOf(t, c.body)
-		if r.Scored || r.Pass || len(r.PaidATA) != 0 {
-			t.Errorf("%s: scored = %v, pass = %v, %d paid checks; want an unscored run", name, r.Scored, r.Pass, len(r.PaidATA))
-		}
-		if !strings.Contains(r.Note, c.note) {
-			t.Errorf("%s: note = %q, want it to mention %q", name, r.Note, c.note)
-		}
+	if len(refs) != 2 || refs[0].ID != "private_passenger_auto" || refs[0].Companies != 45 || refs[1].ID != "commercial_auto" || refs[1].Companies != 41 {
+		t.Fatalf("references = %+v, want the two auto lines with their pools", refs)
 	}
 }
 
@@ -237,25 +271,6 @@ func TestGenerateRoundTrip(t *testing.T) {
 				} `json:"bins"`
 			} `json:"severity"`
 		} `json:"distributions"`
-		Realism struct {
-			Sections []string `json:"sections"`
-			PaidATA  []struct {
-				Age    int     `json:"age"`
-				Value  float64 `json:"value"`
-				Min    float64 `json:"min"`
-				Max    float64 `json:"max"`
-				Within bool    `json:"within"`
-			} `json:"paid_ata"`
-			PaidShares []struct {
-				Age int `json:"age"`
-			} `json:"paid_shares"`
-			LossRatio struct {
-				Value float64 `json:"value"`
-			} `json:"loss_ratio"`
-			LossRatioDrift struct {
-				Value float64 `json:"value"`
-			} `json:"loss_ratio_drift"`
-		} `json:"realism"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -271,18 +286,6 @@ func TestGenerateRoundTrip(t *testing.T) {
 	}
 	if len(resp.Distributions.Severity.Bins) != 20 {
 		t.Fatalf("severity bins = %d, want 20", len(resp.Distributions.Severity.Bins))
-	}
-	if len(resp.Realism.PaidATA) == 0 || resp.Realism.LossRatio.Value <= 0 {
-		t.Fatalf("realism = %+v", resp.Realism)
-	}
-	if len(resp.Realism.PaidShares) != 9 || resp.Realism.PaidShares[0].Age != 1 {
-		t.Fatalf("realism.paid_shares = %+v, want ages 1-9", resp.Realism.PaidShares)
-	}
-	if resp.Realism.LossRatioDrift.Value <= 0 {
-		t.Fatalf("realism.loss_ratio_drift = %+v", resp.Realism.LossRatioDrift)
-	}
-	if !reflect.DeepEqual(resp.Realism.Sections, []string{"third_party_property", "third_party_injury"}) {
-		t.Fatalf("realism.sections = %v, want [third_party_property third_party_injury]", resp.Realism.Sections)
 	}
 }
 

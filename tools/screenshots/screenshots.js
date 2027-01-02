@@ -56,6 +56,9 @@ async function selectTab(page, tab) {
   await page.goto(URL, { waitUntil: "networkidle0" });
   await page.waitForFunction(() => document.querySelectorAll("#lob-select option").length > 0);
 
+  await page.waitForSelector("#preset-overview:not([hidden])");
+  await page.screenshot({ path: path.join(OUT, "ui-preset.png") });
+
   await generateAndWait(page);
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: path.join(OUT, "ui-summary.png") });
@@ -66,21 +69,15 @@ async function selectTab(page, tab) {
   await selectTab(page, "distributions");
   await shootResults(page, "ui-distributions.png");
 
-  await selectTab(page, "realism");
-  await shootResults(page, "ui-realism-pass.png");
-
-  // Failing run for the README: a third-party injury base frequency of 0.1
-  // pushes the scored sections' loss ratio outside its band.
-  await page.evaluate(() => {
-    const input = [...document.querySelectorAll("#params-form input[data-path]")]
-      .find((i) => i.dataset.path === JSON.stringify(["claims", "sections", 2, "base_frequency"]));
-    input.value = "0.1";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await generateAndWait(page);
-  await selectTab(page, "realism");
-  await shootResults(page, "ui-realism-fail.png");
+  // The optional realism check, on the sections the reference can speak for.
+  await selectTab(page, "check");
+  await page.select("#check-reference", "private_passenger_auto");
+  for (const name of ["third_party_property", "third_party_injury"]) {
+    await page.click(`#check-sections input[value="${name}"]`);
+  }
+  await page.click("#check-btn");
+  await page.waitForSelector("#check-result .banner", { timeout: 120000 });
+  await shootResults(page, "ui-check.png");
 
   await browser.close();
   console.log("done");

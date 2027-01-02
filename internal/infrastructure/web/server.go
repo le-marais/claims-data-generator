@@ -55,15 +55,17 @@ type Server struct {
 	mux   *http.ServeMux
 }
 
-// NewServer serves the UI, scoring each run against the reference pool of
-// its preset's realism line; pools are keyed by reference line ID.
+// NewServer serves the UI. pools are the references a run can be checked
+// against, keyed by reference line ID.
 func NewServer(pools map[string]application.ReferencePool) *Server {
 	s := &Server{pools: pools, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/lobs", s.handleLOBs)
 	s.mux.HandleFunc("GET /api/lobs/{id}/preset", s.handlePreset)
 	s.mux.HandleFunc("GET /api/limits", s.handleLimits)
 	s.mux.HandleFunc("GET /api/fields", s.handleFields)
+	s.mux.HandleFunc("GET /api/references", s.handleReferences)
 	s.mux.HandleFunc("POST /api/generate", s.handleGenerate)
+	s.mux.HandleFunc("POST /api/check", s.handleCheck)
 	s.mux.HandleFunc("POST /api/download", s.handleDownload)
 
 	staticRoot, err := fs.Sub(staticFS, "static")
@@ -111,7 +113,7 @@ func (s *Server) handleLOBs(w http.ResponseWriter, r *http.Request) {
 	infos := config.Presets()
 	out := make([]lobInfoJSON, len(infos))
 	for i, p := range infos {
-		out[i] = lobInfoJSON{ID: p.ID, Name: p.Name}
+		out[i] = lobInfoJSON{ID: p.ID, Name: p.Name, Summary: p.Summary, Market: p.Market, Basis: p.Basis}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -140,17 +142,33 @@ func (s *Server) handleFields(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, formFields)
 }
 
-// generateRequest is one run. Preset names the registered preset the
-// parameters were edited from, which decides how the run is scored; the
-// parameters alone decide what is generated.
+// handleReferences serves the reference lines a run can be checked against.
+func (s *Server) handleReferences(w http.ResponseWriter, r *http.Request) {
+	out := []referenceJSON{}
+	for _, line := range application.ReferenceLines() {
+		if pool, ok := s.pools[line.ID]; ok {
+			out = append(out, referenceView(pool))
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// generateRequest is one run.
 type generateRequest struct {
 	Seed            string           `json:"seed"`
 	StartYear       int              `json:"start_year"`
 	Years           int              `json:"years"`
 	InitialBookSize int              `json:"initial_book_size"`
 	OriginBasis     string           `json:"origin_basis"`
-	Preset          string           `json:"preset"`
 	Params          config.LOBParams `json:"params"`
+}
+
+// checkRequest is a run and the optional realism check to make of it: the
+// reference line and the sections of cover to compare with it.
+type checkRequest struct {
+	generateRequest
+	Reference string   `json:"reference"`
+	Sections  []string `json:"sections"`
 }
 
 // run is one generated run: the request it answers, the line of business it
@@ -168,17 +186,31 @@ type runError struct {
 	msg    string
 }
 
-// generate decodes a run request, checks it, and generates and aggregates the
-// run. Request, validation and domain errors and an oversized run are a 400,
-// a run cancelled by the client a 499, and an aggregation failure a 500.
-func (s *Server) generate(w http.ResponseWriter, r *http.Request) (run, *runError) {
+// decodeRequest reads a request body into req. A malformed body or an unknown
+// field is a 400.
+func decodeRequest(w http.ResponseWriter, r *http.Request, req any) *runError {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	var req generateRequest
-	if err := dec.Decode(&req); err != nil {
-		return run{}, &runError{http.StatusBadRequest, fmt.Sprintf("parsing request: %v", err)}
+	if err := dec.Decode(req); err != nil {
+		return &runError{http.StatusBadRequest, fmt.Sprintf("parsing request: %v", err)}
 	}
+	return nil
+}
+
+// decodeAndGenerate runs a request whose body is a run alone.
+func decodeAndGenerate(w http.ResponseWriter, r *http.Request) (run, *runError) {
+	var req generateRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		return run{}, rerr
+	}
+	return generate(r.Context(), req)
+}
+
+// generate checks a run request, and generates and aggregates the run.
+// Validation and domain errors and an oversized run are a 400, a run
+// cancelled by the client a 499, and an aggregation failure a 500.
+func generate(ctx context.Context, req generateRequest) (run, *runError) {
 	seed, err := strconv.ParseUint(req.Seed, 10, 64)
 	if err != nil {
 		return run{}, &runError{http.StatusBadRequest, "seed: must be a base-10 unsigned integer"}
@@ -194,7 +226,7 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) (run, *runErro
 	if err := checkRunSize(line, req.Years, req.InitialBookSize); err != nil {
 		return run{}, &runError{http.StatusBadRequest, err.Error()}
 	}
-	ds, err := application.GenerateDataset(r.Context(), random.NewSource(seed), application.GenerateRequest{
+	ds, err := application.GenerateDataset(ctx, random.NewSource(seed), application.GenerateRequest{
 		LOB:             line,
 		StartYear:       req.StartYear,
 		Years:           req.Years,
@@ -215,51 +247,51 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) (run, *runErro
 
 // handleGenerate runs a request and returns its analytics for the browser.
 func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
-	res, rerr := s.generate(w, r)
+	res, rerr := decodeAndGenerate(w, r)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	realism, err := s.score(res)
+	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag))
+}
+
+// handleCheck regenerates a run and compares it with the reference the
+// request names, on the sections it names. Like a download, it relies on the
+// seed and parameters reproducing the run. The choices are checked first, so
+// a bad one fails before the run is generated.
+func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
+	var req checkRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	check := application.RealismCheck{Line: req.Reference, Sections: req.Sections}
+	if _, err := check.Pool(s.pools); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := check.SectionIndices(req.Params.ToDomain()); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, rerr := generate(r.Context(), req.generateRequest)
+	if rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	result, err := application.RunRealismCheck(res.ds, res.line, res.req.StartYear, res.req.Years, check, s.pools)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, buildResponse(res.req, res.ds, res.ag, realism))
-}
-
-// score scores a run against the reference pool of the preset it names. A
-// run that names no registered preset, whose preset's line has no pool, or
-// whose parameters lack a section the preset scores is not scored, and the
-// view says why.
-func (s *Server) score(res run) (realismJSON, error) {
-	if res.req.Preset == "" {
-		return notScored("the run names no preset to score against"), nil
-	}
-	info, ok := config.PresetInfoFor(res.req.Preset)
-	if !ok {
-		return notScored(fmt.Sprintf("no preset %q to score against", res.req.Preset)), nil
-	}
-	pool, ok := s.pools[info.Realism.Line]
-	if !ok {
-		return notScored(fmt.Sprintf("no reference data for %s", info.Realism.Line)), nil
-	}
-	sections, err := info.Realism.SectionIndices(res.line)
-	if err != nil {
-		return notScored(err.Error()), nil
-	}
-	report, err := application.EvaluateRealism(res.ds, res.req.StartYear, res.req.Years, sections, pool.Refs)
-	if err != nil {
-		return realismJSON{}, err
-	}
-	return realismView(report, info.Realism.Sections, pool), nil
+	writeJSON(w, http.StatusOK, checkView(result))
 }
 
 // handleDownload runs a request and returns its five CSVs as one zip archive.
 // The browser sends the request of the run it shows, and the same seed and
 // parameters reproduce that run byte for byte.
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
-	res, rerr := s.generate(w, r)
+	res, rerr := decodeAndGenerate(w, r)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return

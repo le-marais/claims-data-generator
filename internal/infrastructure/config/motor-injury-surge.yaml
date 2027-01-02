@@ -1,4 +1,4 @@
-# Motor segmentation demo preset. It exists to demonstrate why reserving
+# Injury surge demo preset. It exists to demonstrate why reserving
 # by peril beats reserving by size: an unpriced third-party injury frequency
 # surge in the last year makes a size-based chain ladder understate recent
 # origins, while reserving by peril separates the slow injury claims. It is
@@ -12,14 +12,14 @@
 # companies application.PersonalMotorCriteria selects). Part 1B covers
 # bodily injury and property damage liability, plus personal injury
 # protection, medical payments and uninsured motorist, which this product
-# does not carry. The preset registry (internal/infrastructure/config) scores
+# does not carry. TestPresetsAreRealistic (internal/application) scores
 # the two third-party sections, property damage and injury, together against
 # it: their claims against their share of premium, so their combined
 # development triangles fall within the reference's P5-P95 bands. The
 # reference has no physical damage in it, so own damage is not scored; its
 # settlement is set as a short-tail class instead of being bent to liability
 # speed.
-name: motor
+name: motor-injury-surge
 book:
   growth_factor: 1.03
   size_volatility: 0.06

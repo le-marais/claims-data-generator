@@ -1,6 +1,6 @@
 # Architecture
 
-An overview of the code as it is on `main`: what each package owns, how a run flows through them, and the invariants that hold it together. Function-level detail lives in the doc comments. How the simulation behaves, with the model diagrams, is in the README's "How the simulation works", and the annotated presets `internal/infrastructure/config/motor-personal.yaml` and `motor-commercial.yaml` explain every parameter.
+An overview of the code as it is on `main`: what each package owns, how a run flows through them, and the invariants that hold it together. Function-level detail lives in the doc comments. How the simulation behaves, with the model diagrams, is in `docs/model.md`, and the annotated presets `internal/infrastructure/config/motor-personal.yaml` and `motor-commercial.yaml` explain every parameter.
 
 ## Layout and dependency direction
 
@@ -55,7 +55,7 @@ Three read-only passes consume the `Dataset`:
 
 - `application.Aggregate` builds the monthly grid and monthly exposure on the chosen origin basis, plus the accident-basis annual triangles and earned premium, into `Aggregates`.
 - `application.Summarize` and `application.ComputeDistributions` build the UI's per-year table and its severity and lag histograms.
-- `application.EvaluateRealism` builds `SectionComparison`, the annual triangles and premium of the scored sections taken together, and scores them with `triangle.CompareToReference` against a reference pool.
+- `application.RunRealismCheck`, only when the user asks for it, resolves their choice of reference line and sections and calls `application.EvaluateRealism`. That builds `SectionComparison`, the annual triangles and premium of the scored sections taken together, and scores them with `triangle.CompareToReference` against a reference pool.
 
 The CLI writes the three dataset CSVs and, from `Aggregates`, `triangles.csv` and `exposure.csv`, into a directory; with `--episodes` it also writes `claim_episodes.csv` (`WriteEpisodes`), one row per claim episode with its open and close dates; with `--section-detail` it also writes `claim_sections.csv` and `exposure_sections.csv` (`WriteSectionDetail`), the latter from `MonthExposure.SectionPremiums`, which `ExposureByMonth` aggregates beside `Premium` with the same pro-rating. The web server returns the analytics as JSON and serves the same five files as a zip download, which regenerates the run from its seed and parameters.
 
@@ -63,7 +63,7 @@ The CLI writes the three dataset CSVs and, from `Aggregates`, `triangles.csv` an
 
 ### `lob` - the parameter tree
 
-`LineOfBusiness{Name, Book, Pricing, Claims, Runoff, SeasonalHoliday, BusinessDays}` is the whole parameter set; nothing else configures the engine. It holds simulation parameters only: how a line is scored for realism is its preset's `application.RealismProfile`. `Validate` names an offending field by its YAML path, screens NaN and infinity before the range checks, and skips the fields of a switched-off feature, so a YAML author never has to invent parameters for something they turned off.
+`LineOfBusiness{Name, Book, Pricing, Claims, Runoff, SeasonalHoliday, BusinessDays}` is the whole parameter set; nothing else configures the engine. It holds simulation parameters only: an optional realism check is an `application.RealismCheck` the user makes of a run. `Validate` names an offending field by its YAML path, screens NaN and infinity before the range checks, and skips the fields of a switched-off feature, so a YAML author never has to invent parameters for something they turned off.
 
 `BookParams.Fleet` switches on a fleet book; its zero value writes every policy as its own fleet.
 
@@ -96,7 +96,7 @@ The ledger is each claim's event stream, and every measure folds from it: outsta
 ### `triangle` - aggregation and realism
 
 - `MonthlyGrid` is the one aggregation store: incremental cells, origin months down, development months across, run to full runoff, for paid, net paid, incurred and reported count. `BuildMonthlyGrid` folds the ledger into it on an `OriginBasis`, accident or underwriting.
-- `Coarsen` maps both axes onto calendar periods. `AnnualTriangles` is `Coarsen(Annual, 10, true)` cumulated, the view the UI reads. The realism gate reads `Coarsen(Annual, 10, false)` cumulated, dropping development after age 10, because Schedule P values every company at age 10. New aggregate views coarsen the grid rather than re-scan the transactions.
+- `Coarsen` maps both axes onto calendar periods. `AnnualTriangles` is `Coarsen(Annual, 10, true)` cumulated, the view the UI reads. The realism check reads `Coarsen(Annual, 10, false)` cumulated, dropping development after age 10, because Schedule P values every company at age 10. New aggregate views coarsen the grid rather than re-scan the transactions.
 - `ExposureByMonth` gives premium, policy-years and policy count by origin month, and `EarnedPremiumByYear` rolls the monthly premium up by year.
 - `CompareToReference` scores paid and incurred age-to-age factors, paid to date at each age as a share of paid at the last age (`Triangle.DevelopmentShares`), the ultimate loss ratio and the loss-ratio drift, relative to the pool's median drift, against the P5-P95 bands across the reference companies, and returns a `Report`.
 - `ReferenceCriteria` picks the reference companies: clean triangles (no negative cumulative paid or incurred, no accident year without any), steady net premium and net-to-direct ratio, a size floor and named exclusions. `SelectReferences` applies it.
@@ -105,9 +105,9 @@ The ledger is each claim's event stream, and every measure folds from it: outsta
 
 `Date` is a UTC-midnight date, `Month` an absolute month index, and `Money` an integer count of cents, so accumulation never drifts. `TrendYears` is the time axis both the inflation index and pricing read, so the trend priced and the trend experienced line up. `MeanOneLogNormal` is the multiplicative noise used throughout; at sigma 0 it returns 1 without drawing.
 
-## Reference lines and realism profiles
+## Reference lines and the optional realism check
 
-`application.ReferenceLines` lists the Schedule P lines the gate scores against, each a `ReferenceLine{ID, Label, Criteria}`: private passenger auto (`PersonalMotorCriteria`, 45 companies) and commercial auto (`CommercialAutoCriteria`, 42). A `ReferencePool` is a line with its selected companies. A `RealismProfile{Line, Sections}` says how a line of business is scored: the reference line, and the sections scored together by name, resolved against the line of business by `SectionIndices`. Profiles are evaluation, not simulation, so they live in the preset registry, not in the YAML.
+`application.ReferenceLines` lists the Schedule P lines a run can be checked against, each a `ReferenceLine{ID, Label, Criteria}`: private passenger auto (`PersonalMotorCriteria`, 45 companies) and commercial auto (`CommercialAutoCriteria`, 41). A `ReferencePool` is a line with its selected companies. A `RealismCheck{Line, Sections}` is what the user chose: the reference line, and the sections compared together by name, resolved against the line of business by `SectionIndices`. `RunRealismCheck` returns a `RealismResult`: the report, the pool, and the sections' share of the run's gross paid. A check is evaluation, not simulation, so neither the YAML nor the preset registry holds one. The checks that keep the shipped presets calibrated are test data, `presetChecks` in `internal/application/realism_test.go`.
 
 ## Randomness
 
@@ -118,25 +118,25 @@ The ledger is each claim's event stream, and every measure folds from it: outsta
 
 ## Adapters
 
-- **`config`** mirrors the domain structs field for field with `yaml` and `json` tags, so the domain stays tag-free and the same structs serve YAML loading and the web API. Decoding is strict, and `Load` maps then validates. The preset registry embeds `motor-personal.yaml`, `motor-commercial.yaml` and `motor.yaml` (the segmentation demo) and lists each in `presetInfos`, with its realism profile, and `presetYAML`. `TestToDomainMapsEveryField` fails if a field is not carried across.
+- **`config`** mirrors the domain structs field for field with `yaml` and `json` tags, so the domain stays tag-free and the same structs serve YAML loading and the web API. Decoding is strict, and `Load` maps then validates. The preset registry embeds `motor-personal.yaml`, `motor-commercial.yaml` and `motor-injury-surge.yaml` and lists each in `presetInfos`, with the description the UI shows (what the book is, its market, and what was calibrated or is judgement), and `presetYAML`. `TestToDomainMapsEveryField` fails if a field is not carried across.
 - **`csv`** writes the five files with fixed formatting, so equal datasets give equal bytes, into a directory (`WriteDataset`, `WriteAggregates`) or one zip archive with fixed entry timestamps (`WriteZip`). Every column is numeric, an ISO-8601 date or a fixed enum, so no quoting is needed. `transactions.csv` is in claim-registration order, not date order.
 - **`schedulep`** reads a CAS Schedule P file, one row per company, accident year and lag, into one reference set per company with every cell present: the paid and incurred triangles at the 2007 valuation, both developed to age 10, with incurred read as reported incurred (`IncurredLosses` less `BulkLoss`, as Meyers defines it), and net and direct earned premium. `refdata` embeds the private passenger auto and commercial auto files and names each line's file in `LineFiles`; `LoadPools` reads them and selects every line's pool. The other four lines in `data/reference/schedule p/` are kept but neither embedded nor read.
-- **`web`** serves the embedded single-page UI and a JSON API: `/api/lobs`, `/api/lobs/{id}/preset`, `/api/limits`, `/api/fields`, `/api/generate` (the run's analytics) and `/api/download` (the run's CSVs as a zip). Both run endpoints share one decode, check and generate path. The server holds one reference pool per line and scores a run by the preset its request names, through that preset's realism profile; a run with no preset, or whose parameters lack a scored section, is reported as not scored. It is otherwise stateless and writes no files: the browser keeps the request behind the results it shows and sends it again to download, and the same seed and parameters reproduce the run byte for byte. The parameter form is built from the `formFields` registry, which `TestFormFieldsCoverEveryParameter` keeps complete. `ServeHTTP` rejects non-local `Host` and `Origin` headers, and runs are capped in size (`checkRunSize`).
+- **`web`** serves the embedded single-page UI and a JSON API: `/api/lobs`, `/api/lobs/{id}/preset`, `/api/limits`, `/api/fields`, `/api/references`, `/api/generate` (the run's analytics), `/api/check` (the optional realism check, on the reference and sections the request names) and `/api/download` (the run's CSVs as a zip). The three run endpoints share one validate and generate path. The server holds one reference pool per line. It is otherwise stateless and writes no files: the browser keeps the request behind the results it shows and sends it again to check or download, and the same seed and parameters reproduce the run byte for byte. The parameter form is built from the `formFields` registry, which `TestFormFieldsCoverEveryParameter` keeps complete; `TestPresetsFillEveryFormField` keeps every preset sending a value for each field, since a blank one blocks Generate. The preset overview's figures are read from the preset's parameters. `ServeHTTP` rejects non-local `Host` and `Origin` headers, and runs are capped in size (`checkRunSize`).
 
-The CLI dispatches `generate` (load a `--preset`, motor personal by default, or a `--config` YAML, generate, write the five CSVs) and `ui` (load the embedded reference pools, bind `127.0.0.1:<port>`, serve).
+The CLI dispatches `generate` (load a `--preset`, motor personal by default, or a `--config` YAML, generate, write the five CSVs), `check` (generate a run the same way, compare it with a chosen reference, print the report and write nothing) and `ui` (load the embedded reference pools, bind `127.0.0.1:<port>`, serve).
 
 ## Invariants
 
-- **Determinism.** The same seed and parameters produce byte-identical CSVs. `internal/application/golden_test.go` pins hashes of the dataset CSVs, the aggregate CSVs, and both presets' annual triangles the realism gate scores.
+- **Determinism.** The same seed and parameters produce byte-identical CSVs. `internal/application/golden_test.go` pins hashes of the dataset CSVs, the aggregate CSVs, and both presets' annual triangles the calibration tests score.
 - **Ultimate-first.** A claim's true cost is fixed before its ledger is drawn: the case-estimate and runoff parameters move reserves and timing, never the amount paid.
 - **The ledger folds cleanly.** Each payment releases its own case, outstanding case is never negative, and every episode ends with the case at exactly zero. Gross paid equals the claim's true cost, and no claim pays beyond its `CoverLimit`: the sum insured less the excess on a sum-insured section, the section's `Limit` on a limited one. `internal/application/invariants_test.go` checks the ledger as a state machine.
 - **Recoveries stay below gross paid,** by at least a cent, and are the only rows dated after a claim's final close.
 - **Every claim closes.** There is no valuation date.
-- **Realism.** `TestPresetsAreRealistic` keeps every preset's scored third-party sections (property damage and injury) inside the P5-P95 bands of its line's Schedule P pool across several seeds, and `TestPresetHasNoSystematicLossRatioDrift` switches each preset's inflation and pricing noise off and requires a flat loss ratio. The `motor` preset carries a deliberate unpriced injury surge (`frequency_changes`), so both tests score it on its no-surge control, `frequency_changes` cleared.
+- **Calibration.** `TestPresetsAreRealistic` keeps every preset's third-party sections (property damage and injury) inside the P5-P95 bands of its line's Schedule P pool across several seeds, and `TestPresetHasNoSystematicLossRatioDrift` switches each preset's inflation and pricing noise off and requires a flat loss ratio. The `motor-injury-surge` preset carries a deliberate unpriced injury surge (`frequency_changes`), so both tests score it on its no-surge control, `frequency_changes` cleared.
 - **Loopback-only UI.** A 127.0.0.1 bind, Host and Origin checks, capped request bodies, strict JSON and YAML decoding, and a front end that never assigns HTML. `docs/todo.md` lists what must change before the UI is served beyond 127.0.0.1.
 - **No free text in the CSVs.** If a free-text column is ever added, switch to `encoding/csv` with formula-lead-character escaping in the same change.
 
-The model's deliberate simplifications are listed in the README's "Assumptions and known simplifications".
+The model's deliberate simplifications are listed in `docs/model.md` under "Assumptions and known simplifications".
 
 ## Delegated property
 

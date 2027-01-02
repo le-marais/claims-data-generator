@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 )
 
@@ -232,44 +231,47 @@ func TestPresets(t *testing.T) {
 	for _, p := range Presets() {
 		got = append(got, p.ID+" "+p.Name)
 	}
-	want := []string{"motor-personal Motor personal", "motor-commercial Motor commercial", "motor Motor segmentation demo"}
+	want := []string{"motor-personal Personal motor (illustrative, US)", "motor-commercial Commercial motor fleet (illustrative, US)", "motor-injury-surge Injury surge demo"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Presets() = %v, want %v", got, want)
 	}
 }
 
-// Every preset is scored against a known reference line, on sections it has.
-func TestPresetsHaveRealismProfiles(t *testing.T) {
-	lines := map[string]bool{}
-	for _, l := range application.ReferenceLines() {
-		lines[l.ID] = true
-	}
+// Every preset describes itself to a first-time user, loads, and is named
+// after its ID, which the run header and the download's file name show.
+func TestPresetsDescribeThemselves(t *testing.T) {
 	for _, p := range Presets() {
-		if !lines[p.Realism.Line] {
-			t.Errorf("%s: realism line %q is not a reference line", p.ID, p.Realism.Line)
+		if p.Summary == "" || p.Market == "" || p.Basis == "" {
+			t.Errorf("%s: summary, market and basis must all be set: %+v", p.ID, p)
 		}
 		l, err := Preset(p.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.Realism.SectionIndices(l); err != nil {
-			t.Errorf("%s: %v", p.ID, err)
+		if l.Name != p.ID {
+			t.Errorf("%s: the YAML's name is %q", p.ID, l.Name)
 		}
-		info, ok := PresetInfoFor(p.ID)
-		if !ok || !reflect.DeepEqual(info, p) {
-			t.Errorf("PresetInfoFor(%s) = %+v, %v; want %+v", p.ID, info, ok, p)
-		}
-	}
-	if _, ok := PresetInfoFor("marine-cargo"); ok {
-		t.Error("PresetInfoFor(marine-cargo) found a preset")
 	}
 }
 
 // Presets hands out copies, so a caller cannot change the registry.
 func TestPresetsReturnsACopy(t *testing.T) {
-	Presets()[0].Realism.Sections[0] = "changed"
-	if got := Presets()[0].Realism.Sections[0]; got == "changed" {
+	Presets()[0].Name = "changed"
+	if got := Presets()[0].Name; got == "changed" {
 		t.Fatal("changing a returned preset changed the registry")
+	}
+}
+
+// An unknown preset's error lists the presets there are.
+func TestUnknownPresetListsThePresets(t *testing.T) {
+	_, err := Preset("motor")
+	if err == nil {
+		t.Fatal("want an error for an unknown preset")
+	}
+	for _, id := range PresetIDs() {
+		if !strings.Contains(err.Error(), id) {
+			t.Errorf("error %q should list %s", err, id)
+		}
 	}
 }
 

@@ -12,7 +12,7 @@
     <h1>claimsgen</h1>
     <div id="error-banner" class="error-banner" hidden></div>
     <form id="config-form">
-      <label>Line of business
+      <label class="stacked">Preset
         <select id="lob-select"></select>
       </label>
       <fieldset class="run-flags">
@@ -37,23 +37,41 @@
     </form>
   </aside>
   <main class="results">
-    <div id="empty-state">Configure a run and hit Generate.</div>
+    <details id="preset-overview" class="preset-overview" open hidden>
+      <summary id="preset-name"></summary>
+      <div id="preset-body"></div>
+    </details>
+    <div id="empty-state">Choose a preset, change any settings you like, and hit Generate.</div>
     <div id="stale-note" class="stale-note" hidden>Showing the previous run - these results do not match the parameters on the left.</div>
     <div id="results" hidden>
       <div class="run-bar">
         <div id="run-header"></div>
         <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
       </div>
+      <p class="run-note">Fully developed data: every claim runs to closure. This is not an extract at a valuation date.</p>
       <nav class="tabs" id="tabs">
         <button type="button" data-tab="summary" class="active">Summary</button>
         <button type="button" data-tab="triangles">Triangles</button>
         <button type="button" data-tab="distributions">Distributions</button>
-        <button type="button" data-tab="realism">Realism</button>
+        <button type="button" data-tab="check">Realism check</button>
       </nav>
       <section id="tab-summary" class="tab-panel"></section>
       <section id="tab-triangles" class="tab-panel" hidden></section>
       <section id="tab-distributions" class="tab-panel" hidden></section>
-      <section id="tab-realism" class="tab-panel" hidden></section>
+      <section id="tab-check" class="tab-panel" hidden>
+        <p class="check-intro">Optional. Compare this run's claims development and loss ratio with US insurers' published results (Schedule P, accident years 1998-2007). It is a sense check of your settings, not a requirement: a run can sit outside the range for good reasons.</p>
+        <form id="check-form" class="check-form">
+          <label>Compare with <select id="check-reference" required></select></label>
+          <fieldset>
+            <legend>Sections to compare, together</legend>
+            <div id="check-sections"></div>
+            <p class="empty-note">Both references are auto liability and contain no physical damage, so own damage and weather are not comparable with them.</p>
+          </fieldset>
+          <button type="submit" id="check-btn">Run check</button>
+        </form>
+        <div id="check-error" class="error-banner" hidden></div>
+        <div id="check-result"></div>
+      </section>
     </div>
   </main>
 </div>

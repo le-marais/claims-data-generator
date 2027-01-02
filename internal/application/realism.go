@@ -2,45 +2,129 @@ package application
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/le-marais/claimsgen/internal/domain/claim"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 	"github.com/le-marais/claimsgen/internal/domain/policy"
 	"github.com/le-marais/claimsgen/internal/domain/shared"
+	"github.com/le-marais/claimsgen/internal/domain/transaction"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 )
 
-// RealismProfile says how the realism gate scores a line of business: the
-// Schedule P reference line it is compared with, and the sections of cover
-// scored together against it, by name. No sections scores the whole book.
-// It is evaluation, not simulation, so it sits beside a preset in the preset
-// registry rather than in the line of business's parameters.
-type RealismProfile struct {
+// RealismCheck is an optional check of a run against published data: the
+// Schedule P reference line to compare it with, and the sections of cover to
+// compare, together and by name. The user chooses both. It is evaluation, not
+// simulation, so neither a line of business nor a preset carries one.
+type RealismCheck struct {
 	Line     string
 	Sections []string
 }
 
-// SectionIndices resolves the profile's sections to their indices among l's
-// sections of cover, in the profile's order, or nil for the whole book. A
-// name l has no section for is an error.
-func (p RealismProfile) SectionIndices(l lob.LineOfBusiness) ([]int, error) {
-	var out []int
-	for _, name := range p.Sections {
+// SectionIndices resolves the check's sections to their indices among l's
+// sections of cover, in the check's order. Choosing no section, one l does
+// not have, or the same one twice is an error.
+func (c RealismCheck) SectionIndices(l lob.LineOfBusiness) ([]int, error) {
+	if len(c.Sections) == 0 {
+		return nil, fmt.Errorf("sections: choose at least one of %s", strings.Join(sectionNames(l), ", "))
+	}
+	out := make([]int, 0, len(c.Sections))
+	for _, name := range c.Sections {
 		i := slices.IndexFunc(l.Claims.Sections, func(s lob.SectionParams) bool { return s.Name == name })
 		if i < 0 {
-			return nil, fmt.Errorf("scored section %q: %s has no such section", name, l.Name)
+			return nil, fmt.Errorf("sections: %s has no section %q; choose from %s", l.Name, name, strings.Join(sectionNames(l), ", "))
+		}
+		if slices.Contains(out, i) {
+			return nil, fmt.Errorf("sections: %q is listed twice", name)
 		}
 		out = append(out, i)
 	}
 	return out, nil
 }
 
+// Pool returns the check's reference pool among pools, which are keyed by
+// reference line ID.
+func (c RealismCheck) Pool(pools map[string]ReferencePool) (ReferencePool, error) {
+	pool, ok := pools[c.Line]
+	if !ok {
+		ids := slices.Sorted(maps.Keys(pools))
+		return ReferencePool{}, fmt.Errorf("reference: unknown line %q; choose from %s", c.Line, strings.Join(ids, ", "))
+	}
+	return pool, nil
+}
+
+func sectionNames(l lob.LineOfBusiness) []string {
+	names := make([]string, len(l.Claims.Sections))
+	for i, s := range l.Claims.Sections {
+		names[i] = s.Name
+	}
+	return names
+}
+
+// RealismResult is the outcome of a RealismCheck.
+type RealismResult struct {
+	Report   triangle.Report
+	Pool     ReferencePool
+	Sections []string
+	// PaidShare is the checked sections' share of the run's gross paid: how
+	// much of the run the result speaks for.
+	PaidShare float64
+}
+
+// RunRealismCheck compares a run of l with the reference pool and on the
+// sections the check names.
+func RunRealismCheck(ds Dataset, l lob.LineOfBusiness, startYear, years int, check RealismCheck, pools map[string]ReferencePool) (RealismResult, error) {
+	pool, err := check.Pool(pools)
+	if err != nil {
+		return RealismResult{}, err
+	}
+	sections, err := check.SectionIndices(l)
+	if err != nil {
+		return RealismResult{}, err
+	}
+	report, err := EvaluateRealism(ds, startYear, years, sections, pool.Refs)
+	if err != nil {
+		return RealismResult{}, err
+	}
+	return RealismResult{
+		Report:    report,
+		Pool:      pool,
+		Sections:  slices.Clone(check.Sections),
+		PaidShare: paidShare(ds, sections),
+	}, nil
+}
+
+// paidShare is the given sections' share of a dataset's gross paid, 0 when
+// nothing was paid.
+func paidShare(ds Dataset, sections []int) float64 {
+	in := make(map[int]bool, len(ds.Claims))
+	for _, c := range ds.Claims {
+		in[c.ID] = slices.Contains(sections, c.Section)
+	}
+	var checked, total float64
+	for _, tx := range ds.Transactions {
+		if tx.Type != transaction.Payment {
+			continue
+		}
+		total += tx.Amount.Dollars()
+		if in[tx.ClaimID] {
+			checked += tx.Amount.Dollars()
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return checked / total
+}
+
 // EvaluateRealism scores the scored sections of a dataset against the bands
 // observed across the reference companies (see SectionComparison). sections
-// are the indices of the scored sections; empty scores the whole book. Used
-// as a test gate; it also backs the UI's realism view.
+// are the indices of the scored sections; empty scores the whole book. It
+// backs the optional realism check, and the test gate that keeps the shipped
+// presets calibrated.
 func EvaluateRealism(ds Dataset, startYear, years int, sections []int, refs []triangle.ReferenceSet) (triangle.Report, error) {
 	c, err := SectionComparison(ds, startYear, years, sections)
 	if err != nil {
@@ -52,7 +136,7 @@ func EvaluateRealism(ds Dataset, startYear, years int, sections []int, refs []tr
 // SectionComparison builds what the realism gate scores: the accident-year
 // triangles and earned premium of the given sections of cover together, their
 // claims against each policy's premium for those sections, or of the whole
-// book when sections is empty. The motor presets score their third-party
+// book when sections is empty. A motor book is compared on its third-party
 // sections, because the Schedule P auto references are liability lines with
 // no physical damage in them, so own-damage claims are left out rather than
 // bent to liability development speed. Paid is net of salvage
@@ -113,13 +197,13 @@ func sectionsOf(ds Dataset, sections []int) ([]policy.Policy, []claim.Claim) {
 	return policies, claims
 }
 
-// Reference line IDs: the Schedule P lines the realism gate scores against.
+// Reference line IDs: the Schedule P lines a run can be checked against.
 const (
 	PrivatePassengerAuto = "private_passenger_auto"
 	CommercialAuto       = "commercial_auto"
 )
 
-// ReferenceLine is a Schedule P line the realism gate scores against: what
+// ReferenceLine is a Schedule P line a run can be checked against: what
 // to call it and the rules that select its reference companies.
 type ReferenceLine struct {
 	ID       string
@@ -127,7 +211,7 @@ type ReferenceLine struct {
 	Criteria triangle.ReferenceCriteria
 }
 
-// ReferenceLines lists the lines the realism gate can score against.
+// ReferenceLines lists the lines a run can be checked against.
 func ReferenceLines() []ReferenceLine {
 	return []ReferenceLine{
 		{ID: PrivatePassengerAuto, Label: "private passenger auto liability", Criteria: PersonalMotorCriteria()},

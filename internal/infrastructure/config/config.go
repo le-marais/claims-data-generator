@@ -10,10 +10,10 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 )
 
@@ -23,8 +23,8 @@ var motorPersonalYAML []byte
 //go:embed motor-commercial.yaml
 var motorCommercialYAML []byte
 
-//go:embed motor.yaml
-var motorYAML []byte
+//go:embed motor-injury-surge.yaml
+var motorInjurySurgeYAML []byte
 
 // LOBParams mirrors the domain structs so the domain stays free of yaml tags.
 // These exported types also serve as the JSON shape of the web API.
@@ -130,7 +130,7 @@ type SectionParams struct {
 	FrequencyChanges []FrequencyChange `yaml:"frequency_changes,omitempty" json:"frequency_changes,omitempty"`
 	// CaseAdequacyMean overrides the runoff case adequacy mean for the section;
 	// 0 uses the runoff value.
-	CaseAdequacyMean float64 `yaml:"case_adequacy_mean,omitempty" json:"case_adequacy_mean,omitempty"`
+	CaseAdequacyMean float64 `yaml:"case_adequacy_mean,omitempty" json:"case_adequacy_mean"`
 }
 
 // FrequencyChange mirrors lob.FrequencyChange for YAML/JSON.
@@ -258,57 +258,80 @@ func Load(r io.Reader) (lob.LineOfBusiness, error) {
 	return l, nil
 }
 
-// PresetInfo identifies one embedded line of business preset and how the
-// realism gate scores it. The scoring is evaluation, not simulation, so it
-// lives here rather than in the preset's YAML.
+// PresetInfo identifies one embedded line of business preset and describes
+// it to someone choosing between them. The descriptions carry no parameter
+// values the UI can read from the preset itself, so they cannot go stale.
 type PresetInfo struct {
-	ID      string
-	Name    string
-	Realism application.RealismProfile
+	ID   string
+	Name string
+	// Summary says what the book is.
+	Summary string
+	// Market says whose currency, calendar and policy terms it uses.
+	Market string
+	// Basis says which parameters were calibrated to data and which are
+	// judgement.
+	Basis string
 }
 
-// thirdParty are the sections the motor presets score: the Schedule P auto
-// lines are liability only, with no physical damage in them.
-var thirdParty = []string{"third_party_property", "third_party_injury"}
+const usMarket = "US dollars, US federal holidays and US-style liability limits. The book is illustrative: it is not an industry average or any insurer's data."
 
 // New presets are registered here and in presetYAML; the UI picks them up
 // with no further changes.
 var presetInfos = []PresetInfo{
-	{ID: "motor-personal", Name: "Motor personal", Realism: application.RealismProfile{Line: application.PrivatePassengerAuto, Sections: thirdParty}},
-	{ID: "motor-commercial", Name: "Motor commercial", Realism: application.RealismProfile{Line: application.CommercialAuto, Sections: thirdParty}},
-	{ID: "motor", Name: "Motor segmentation demo", Realism: application.RealismProfile{Line: application.PrivatePassengerAuto, Sections: thirdParty}},
+	{
+		ID:      "motor-personal",
+		Name:    "Personal motor (illustrative, US)",
+		Summary: "A whole personal motor book, one vehicle per policy: own damage, weather, third-party property damage and third-party injury.",
+		Market:  usMarket,
+		Basis:   "Third-party settlement lags and injury's opening reserves were calibrated so that liability develops like US private passenger auto liability in Schedule P, 1998-2007. Claim frequencies and sizes, and everything about own damage and weather, are judgement.",
+	},
+	{
+		ID:      "motor-commercial",
+		Name:    "Commercial motor fleet (illustrative, US)",
+		Summary: "A whole commercial motor book written as fleets, one policy per vehicle: own damage, weather, third-party property damage and third-party injury.",
+		Market:  usMarket,
+		Basis:   "Third-party settlement lags, injury's opening reserves and the target loss ratio were calibrated to US commercial auto liability in Schedule P, 1998-2007. Claim frequencies and sizes, and everything about own damage and weather, are judgement.",
+	},
+	{
+		ID:      "motor-injury-surge",
+		Name:    "Injury surge demo",
+		Summary: "The personal motor book with a surge in third-party injury claims that premium does not allow for. It shows why reserving by peril beats reserving by size. The surge builds through 2006, so keep 2006 and 2007 in the run.",
+		Market:  usMarket,
+		Basis:   "A scenario, not a typical book. Claims inflation, pricing inflation and the summer holiday are off, weather falls all year, and own damage, property damage and weather settle more slowly than in the personal motor preset.",
+	},
 }
 
 var presetYAML = map[string][]byte{
-	"motor-personal":   motorPersonalYAML,
-	"motor-commercial": motorCommercialYAML,
-	"motor":            motorYAML,
+	"motor-personal":     motorPersonalYAML,
+	"motor-commercial":   motorCommercialYAML,
+	"motor-injury-surge": motorInjurySurgeYAML,
 }
 
 // Presets lists the embedded presets in display order.
 func Presets() []PresetInfo {
-	out := slices.Clone(presetInfos)
-	for i := range out {
-		out[i].Realism.Sections = slices.Clone(out[i].Realism.Sections)
-	}
-	return out
+	return slices.Clone(presetInfos)
 }
 
-// PresetInfoFor returns the registered preset with the given ID.
-func PresetInfoFor(id string) (PresetInfo, bool) {
-	for _, p := range Presets() {
-		if p.ID == id {
-			return p, true
-		}
+// PresetIDs lists the embedded presets' IDs in display order.
+func PresetIDs() []string {
+	ids := make([]string, len(presetInfos))
+	for i, p := range presetInfos {
+		ids[i] = p.ID
 	}
-	return PresetInfo{}, false
+	return ids
+}
+
+// unknownPreset names the presets there are, since the ID is typed by hand
+// on the command line.
+func unknownPreset(id string) error {
+	return fmt.Errorf("unknown preset %q; choose from %s", id, strings.Join(PresetIDs(), ", "))
 }
 
 // PresetParams returns a preset's raw parameter set, e.g. to prefill an editor.
 func PresetParams(id string) (LOBParams, error) {
 	b, ok := presetYAML[id]
 	if !ok {
-		return LOBParams{}, fmt.Errorf("unknown preset %q", id)
+		return LOBParams{}, unknownPreset(id)
 	}
 	return decode(bytes.NewReader(b))
 }
@@ -317,7 +340,7 @@ func PresetParams(id string) (LOBParams, error) {
 func Preset(id string) (lob.LineOfBusiness, error) {
 	b, ok := presetYAML[id]
 	if !ok {
-		return lob.LineOfBusiness{}, fmt.Errorf("unknown preset %q", id)
+		return lob.LineOfBusiness{}, unknownPreset(id)
 	}
 	return Load(bytes.NewReader(b))
 }

@@ -4,7 +4,7 @@
 # companies application.PersonalMotorCriteria selects). Part 1B covers
 # bodily injury and property damage liability, plus personal injury
 # protection, medical payments and uninsured motorist, which this product
-# does not carry. The preset registry (internal/infrastructure/config) scores
+# does not carry. TestPresetsAreRealistic (internal/application) scores
 # the two third-party sections, property damage and injury, together against
 # it: their claims against their share of premium, so their combined
 # development triangles fall within the reference's P5-P95 bands. The

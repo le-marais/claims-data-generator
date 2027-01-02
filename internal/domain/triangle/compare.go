@@ -175,14 +175,27 @@ type Report struct {
 
 // Pass reports whether every checked metric fell inside its band.
 func (r Report) Pass() bool {
-	for _, checks := range [][]AgeCheck{r.PaidATA, r.IncurredATA, r.PaidShares} {
-		for _, c := range checks {
-			if !c.Within {
-				return false
-			}
+	outside, _ := r.Outside()
+	return outside == 0
+}
+
+// Outside counts the checked metrics that fell outside their band, and all
+// the checked metrics.
+func (r Report) Outside() (outside, total int) {
+	count := func(within bool) {
+		total++
+		if !within {
+			outside++
 		}
 	}
-	return r.LossRatio.Within && r.LossRatioDrift.Within
+	for _, checks := range [][]AgeCheck{r.PaidATA, r.IncurredATA, r.PaidShares} {
+		for _, c := range checks {
+			count(c.Within)
+		}
+	}
+	count(r.LossRatio.Within)
+	count(r.LossRatioDrift.Within)
+	return outside, total
 }
 
 func (r Report) String() string {

@@ -29,33 +29,79 @@ func personalMotorRefs(t *testing.T) []triangle.ReferenceSet {
 	return referencePools(t)[application.PrivatePassengerAuto].Refs
 }
 
-// scoredSections resolves the sections a preset's realism profile scores
-// among l's sections.
+// liability are the sections the shipped presets are calibrated on: the
+// Schedule P auto lines are liability only, with no physical damage in them.
+var liability = []string{"third_party_property", "third_party_injury"}
+
+// presetChecks is the check that keeps each shipped preset calibrated. It is
+// a development guard: a preset carries no check of its own, and a user
+// chooses theirs. A preset with no entry fails the gate.
+var presetChecks = map[string]application.RealismCheck{
+	"motor-personal":     {Line: application.PrivatePassengerAuto, Sections: liability},
+	"motor-commercial":   {Line: application.CommercialAuto, Sections: liability},
+	"motor-injury-surge": {Line: application.PrivatePassengerAuto, Sections: liability},
+}
+
+// scoredSections resolves the sections a preset is calibrated on among l's
+// sections.
 func scoredSections(t *testing.T, presetID string, l lob.LineOfBusiness) []int {
 	t.Helper()
-	info, ok := config.PresetInfoFor(presetID)
+	check, ok := presetChecks[presetID]
 	if !ok {
-		t.Fatalf("no preset %q", presetID)
+		t.Fatalf("no realism check for preset %q", presetID)
 	}
-	sections, err := info.Realism.SectionIndices(l)
+	sections, err := check.SectionIndices(l)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return sections
 }
 
-func TestRealismProfileResolvesSections(t *testing.T) {
+func TestRealismCheckResolvesSections(t *testing.T) {
 	l := request(t).LOB
-	p := application.RealismProfile{Line: application.PrivatePassengerAuto, Sections: []string{"third_party_injury", "own_damage"}}
-	if got, err := p.SectionIndices(l); err != nil || !reflect.DeepEqual(got, []int{thirdPartyInjury, ownDamage}) {
-		t.Errorf("SectionIndices = %v, %v; want [%d %d] in the profile's order", got, err, thirdPartyInjury, ownDamage)
+	check := application.RealismCheck{Sections: []string{"third_party_injury", "own_damage"}}
+	if got, err := check.SectionIndices(l); err != nil || !reflect.DeepEqual(got, []int{thirdPartyInjury, ownDamage}) {
+		t.Errorf("SectionIndices = %v, %v; want [%d %d] in the check's order", got, err, thirdPartyInjury, ownDamage)
 	}
-	if got, err := (application.RealismProfile{}).SectionIndices(l); err != nil || got != nil {
-		t.Errorf("no sections = %v, %v; want nil for the whole book", got, err)
+	for name, c := range map[string]struct {
+		sections []string
+		want     string
+	}{
+		"none":    {nil, "choose at least one of own_damage"},
+		"unknown": {[]string{"hull"}, `"hull"`},
+		// A section listed twice would count its premium twice.
+		"repeated": {[]string{"own_damage", "own_damage"}, "listed twice"},
+	} {
+		check.Sections = c.sections
+		if _, err := check.SectionIndices(l); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want it to mention %q", name, err, c.want)
+		}
 	}
-	p.Sections = []string{"hull"}
-	if _, err := p.SectionIndices(l); err == nil || !strings.Contains(err.Error(), `"hull"`) {
-		t.Errorf("unknown section: err = %v, want one naming it", err)
+}
+
+// A check reports how much of the run's gross paid it speaks for.
+func TestRunRealismCheckReportsItsShareOfPaid(t *testing.T) {
+	req := request(t)
+	pools := referencePools(t)
+	ds, err := application.GenerateDataset(t.Context(), random.NewSource(8), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	share := func(sections ...string) float64 {
+		t.Helper()
+		check := application.RealismCheck{Line: application.PrivatePassengerAuto, Sections: sections}
+		res, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, check, pools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.PaidShare
+	}
+	checked, rest := share(liability...), share("own_damage", "weather")
+	if checked <= 0 || checked >= 1 || math.Abs(checked+rest-1) > 1e-9 {
+		t.Errorf("paid shares = %v and %v, want two proper shares adding up to 1", checked, rest)
+	}
+	if _, err := application.RunRealismCheck(ds, req.LOB, req.StartYear, req.Years, application.RealismCheck{Line: "hull", Sections: liability}, pools); err == nil || !strings.Contains(err.Error(), application.CommercialAuto) {
+		t.Errorf("unknown reference: err = %v, want one listing the references", err)
 	}
 }
 
@@ -99,12 +145,12 @@ var gateBookSize = map[string]int{
 	// 30k fleets is about 125k vehicles a year; every seed of 1-30 passes.
 	"motor-commercial": 30000,
 	// Same pool and book size as motor-personal.
-	"motor": 100000,
+	"motor-injury-surge": 100000,
 }
 
 // TestPresetsAreRealistic is the realism gate: data generated with each
 // shipped preset must land inside the bands observed across the Schedule P
-// reference companies of its realism profile's line. It runs on several seeds
+// reference companies of its check's line. It runs on several seeds
 // so a calibration that only happens to pass on one is caught here.
 func TestPresetsAreRealistic(t *testing.T) {
 	pools := referencePools(t)
@@ -119,7 +165,7 @@ func TestPresetsAreRealistic(t *testing.T) {
 			// The surge is the demo's deliberate unpriced scenario; the gate checks the model's realism.
 			clearFrequencyChanges(&req)
 			sections := scoredSections(t, p.ID, req.LOB)
-			refs := pools[p.Realism.Line].Refs
+			refs := pools[presetChecks[p.ID].Line].Refs
 			for _, seed := range []uint64{1, 42, 7} {
 				t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 					ds, err := application.GenerateDataset(t.Context(), random.NewSource(seed), req)
@@ -287,9 +333,9 @@ const systematicDriftTolerance = 0.035
 // driftBookSize is each preset's initial book in the drift guard, sized so
 // one seed's sampling noise is about the same for every preset.
 var driftBookSize = map[string]int{
-	"motor-personal":   40000,
-	"motor-commercial": 18000,
-	"motor":            40000,
+	"motor-personal":     40000,
+	"motor-commercial":   18000,
+	"motor-injury-surge": 40000,
 }
 
 // MR-13: the realism report scores drift against the reference companies'

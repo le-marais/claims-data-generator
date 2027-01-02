@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -83,6 +84,49 @@ func TestFormFieldsCoverEveryParameter(t *testing.T) {
 	for _, p := range want {
 		if !seen[p] {
 			t.Errorf("parameter %s has no form field", p)
+		}
+	}
+}
+
+// Every form input is required, so a field the preset JSON leaves out would
+// be blank and block Generate. Each preset must carry a number for every
+// field the form shows for it.
+func TestPresetsFillEveryFormField(t *testing.T) {
+	for _, id := range config.PresetIDs() {
+		params, err := config.PresetParams(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var preset any
+		if err := json.Unmarshal(b, &preset); err != nil {
+			t.Fatal(err)
+		}
+		at := func(v any, path []string) any {
+			for _, key := range path {
+				m, _ := v.(map[string]any)
+				v = m[key]
+			}
+			return v
+		}
+		for _, g := range formFields {
+			roots := []any{preset}
+			if g.Sections != nil {
+				roots, _ = at(preset, g.Sections).([]any)
+			}
+			for i, root := range roots {
+				for _, f := range g.Fields {
+					if f.Kind != "" && f.Kind != at(root, []string{"severity", "kind"}) {
+						continue
+					}
+					if _, ok := at(root, f.Path).(float64); !ok {
+						t.Errorf("%s: %s %d: field %s has no value in the preset JSON", id, g.Label, i, strings.Join(f.Path, "."))
+					}
+				}
+			}
 		}
 	}
 }

@@ -6,6 +6,7 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 
 - Generate: `go run ./cmd/claimsgen generate --preset motor-personal --out output`
 - UI (port 8080): `go run ./cmd/claimsgen ui`
+- Optional realism check: `go run ./cmd/claimsgen check --reference private_passenger_auto --sections third_party_property,third_party_injury`
 - One test: `go test -run TestName ./internal/<package>`
 - Quick golden check: `go test -run TestGolden ./internal/application`
 - Before a PR: `gofmt -l .` (must print nothing), `go vet ./...`, `golangci-lint run ./...`, `go test ./...` (about 40 s)
@@ -24,7 +25,7 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 - Model a claim's lifetime as immutable ledger events that state is folded from, where that earns its keep.
 - Prefer the standard library. The UI is plain HTML, CSS and JS with no build step; Node and Python are only for `tools/`.
 - Tests are table-driven, in external packages (`package foo_test`). Internal ones use `_internal_test.go`.
-- Line-of-business YAML and the `lob` domain hold simulation parameters only. Reference lines and scoring go in the preset's realism profile.
+- Line-of-business YAML and the `lob` domain hold simulation parameters only. The realism check is optional and the user's choice: never attach one to a preset or show a verdict nobody asked for.
 - `target_loss_ratio` sets premium. Experience loss ratios must emerge, never be forced to the target.
 - Build new aggregate views with `MonthlyGrid.Coarsen`, never by rescanning transactions.
 - Docs and comments: sentence-case headings, spaced hyphens ( - ) instead of em dashes, facts only.
@@ -35,26 +36,27 @@ Go CLI with an optional browser UI that generates synthetic insurance claims dat
 2. Mirror it, with the same name, in the config struct and `ToDomain` in `internal/infrastructure/config/config.go`.
 3. Set it in each preset YAML that uses it, with a comment saying what it does and why.
 4. Add its label, tip and group to `formFields` in `internal/infrastructure/web/fields.go`.
-5. Update the README and its model diagrams if users would notice.
-6. If a preset's output changes, refresh the golden hashes and recheck the realism gate.
+5. Update `docs/model.md` and its diagrams if users would notice, and the README's preset table if a main default changes.
+6. If a preset's output changes, refresh the golden hashes and rerun `TestPresetsAreRealistic`.
 
 # Adding a preset
 
 - A custom line of business needs only a YAML file: `generate --config my-lob.yaml`.
-- To embed one, add it to `go:embed`, `presetInfos` (with its realism profile) and `presetYAML` in `internal/infrastructure/config/config.go`, then to the book-size tables of the tests that fail.
+- To embed one, add it to `go:embed`, `presetInfos` (with its summary, market and calibration basis) and `presetYAML` in `internal/infrastructure/config/config.go`, then to `presetChecks` and the book-size tables of the tests that fail.
 - A new Schedule P line also needs `application.ReferenceLines` and `data/reference/refdata.go`.
 
 # Gotchas
 
 - The same seed and config must give byte-identical output. Keep wall-clock time, unseeded randomness and map order out of generation, and give each stage its own labelled random stream.
 - Never update a golden hash until you can explain why the output moved. The annual hashes catch shifts that the realism bands are too wide to notice.
-- Every preset must stay within its P5-P95 realism bands. Only the two third-party sections are scored. `motor` is a demo, scored with its injury surge off.
+- Every shipped preset's two third-party sections must stay within their P5-P95 bands (`TestPresetsAreRealistic`). `motor-injury-surge` is tested with its surge off.
+- UI form inputs are required, so a field missing from the preset JSON blocks Generate. Don't put `omitempty` on a parameter's `json` tag.
 
 # Living docs
 
-`docs/` has five living docs: `mission`, `roadmap`, `architecture`, `review` and `todo`. They hold current state and open work, never history.
+`docs/` has six living docs: `mission`, `roadmap`, `model`, `architecture`, `review` and `todo`. They hold current state and open work, never history.
 
-- In the PR that ships work, update `architecture.md` and delete the finished items elsewhere. Name closed IDs in the commit message.
+- In the PR that ships work, update `model.md` and `architecture.md` and delete the finished items elsewhere. Name closed IDs in the commit message.
 - Follow the item format at the top of `review.md` and `todo.md`. Renumber positions, never IDs.
 - `docs/background-context.md` and `docs/raw user inputs/` show original intent, not current behaviour.
 - Don't read or cite `docs/superpowers/specs/`. New files there need the "OUT OF CONTEXT" banner. Delete plans once shipped.
