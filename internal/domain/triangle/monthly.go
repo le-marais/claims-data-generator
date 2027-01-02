@@ -40,6 +40,57 @@ type MonthlyGrid struct {
 	PaidNet              [][]float64
 	Incurred             [][]float64
 	Reported             [][]int
+	// ValuationMonths is the number of calendar months from StartMonth that
+	// have been observed, for a grid cut at a valuation date (see
+	// ObservedBy), and zero for a fully developed one.
+	ValuationMonths int
+}
+
+// ObservedBy cuts the grid at the end of a month: origin months after it are
+// dropped, and cells after its diagonal are zeroed and no longer part of the
+// triangle (see RowPeriods). The rectangle is as wide as the oldest origin is
+// old, so its width says nothing about later development. month must not
+// precede StartMonth.
+func (g MonthlyGrid) ObservedBy(month shared.Month) MonthlyGrid {
+	months := shared.MonthsBetween(g.StartMonth, month) + 1
+	origins := min(g.Origins(), months)
+	out := MonthlyGrid{
+		Basis:           g.Basis,
+		StartMonth:      g.StartMonth,
+		DevPeriods:      months,
+		Paid:            newFloatCells(origins, months),
+		PaidNet:         newFloatCells(origins, months),
+		Incurred:        newFloatCells(origins, months),
+		Reported:        newIntCells(origins, months),
+		ValuationMonths: months,
+	}
+	for o := range origins {
+		n := min(out.RowPeriods(o), g.DevPeriods)
+		copy(out.Paid[o][:n], g.Paid[o])
+		copy(out.PaidNet[o][:n], g.PaidNet[o])
+		copy(out.Incurred[o][:n], g.Incurred[o])
+		copy(out.Reported[o][:n], g.Reported[o])
+	}
+	return out
+}
+
+// RowPeriods is the number of development periods origin row o holds: all of
+// them in a fully developed grid, and those up to the valuation month in one
+// cut at a valuation date.
+func (g MonthlyGrid) RowPeriods(o int) int {
+	if g.ValuationMonths == 0 {
+		return g.DevPeriods
+	}
+	return g.ValuationMonths - o
+}
+
+// Cells counts the grid's cells (see RowPeriods).
+func (g MonthlyGrid) Cells() int {
+	n := 0
+	for o := range g.Origins() {
+		n += g.RowPeriods(o)
+	}
+	return n
 }
 
 // Origins returns the number of origin months in the grid.
@@ -81,8 +132,7 @@ func (g MonthlyGrid) Cell(m Measure, origin, dev int) float64 {
 //
 // Development runs to full runoff: DevPeriods is the widest development period
 // any in-span claim reaches, so no movement is dropped, including development
-// after the run window ends. A caller wanting a valuation-date view filters
-// cells where origin + dev - 1 exceeds the valuation month.
+// after the run window ends. ObservedBy cuts the grid at a valuation date.
 func BuildMonthlyGrid(
 	policies []policy.Policy,
 	claims []claim.Claim,

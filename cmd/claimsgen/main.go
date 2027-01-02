@@ -16,6 +16,7 @@ import (
 	refdata "github.com/le-marais/claimsgen/data/reference"
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
@@ -38,8 +39,8 @@ presets:
   motor-commercial         illustrative US commercial motor book of fleets
   motor-injury-surge       demo: personal motor with an unpriced injury surge
 
-Every claim runs to closure: the output is fully developed, not an extract at
-a valuation date.
+Every claim runs to closure, so the output is fully developed unless you give
+--valuation-date.
 
 generate flags:
   --preset ID              embedded preset, from the list above
@@ -51,6 +52,10 @@ generate flags:
   --initial-book-size N    policies written in the first year, or fleets on a
                            fleet book (default 20000)
   --origin-basis B         monthly triangle origin: accident, underwriting or binder (default accident)
+  --valuation-date D       write only what was known at a month end, such as
+                           2007-12-31: open claims, outstanding case and a
+                           triangle up to that month. Run again without it, on
+                           the same seed, for the true outcome
   --section-detail         also write claim_sections.csv and
                            exposure_sections.csv, the section of cover of each
                            claim and the premium by origin month and section
@@ -160,6 +165,7 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 	rf := addRunFlags(fs)
 	out := fs.String("out", "output", "output directory")
 	originBasis := fs.String("origin-basis", "accident", "monthly triangle origin basis: accident, underwriting or binder")
+	valuation := fs.String("valuation-date", "", "write only what was known at this month end, as YYYY-MM-DD")
 	sectionDetail := fs.Bool("section-detail", false, "also write claim_sections.csv and exposure_sections.csv")
 	episodes := fs.Bool("episodes", false, "also write claim_episodes.csv")
 	if err := fs.Parse(args); err != nil {
@@ -172,14 +178,25 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	var valuationDate shared.Date
+	if *valuation != "" {
+		// Checked before spending time on the run.
+		d, err := shared.ParseDate(*valuation)
+		if err == nil {
+			err = application.CheckValuationDate(d, rf.startYear)
+		} else {
+			err = fmt.Errorf("valuation date: %w", err)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "claimsgen: %v\n", err)
+			return 2
+		}
+		valuationDate = d
+	}
+
 	l, ds, code := rf.generate(stderr)
 	if code != 0 {
 		return code
-	}
-
-	if err := csvout.WriteDataset(*out, ds); err != nil {
-		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
-		return 1
 	}
 
 	ag, err := application.Aggregate(ds, rf.startYear, rf.years, basis)
@@ -187,7 +204,21 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
 	}
-	if err := csvout.WriteAggregates(*out, ag); err != nil {
+	asAt := ""
+	if valuationDate.IsZero() {
+		if err = csvout.WriteDataset(*out, ds); err == nil {
+			err = csvout.WriteAggregates(*out, ag)
+		}
+	} else {
+		var ex application.Extract
+		if ex, err = application.CutAt(ds, ag, valuationDate); err == nil {
+			// The optional files below then describe the extract too.
+			ds, ag = ex.Dataset, ex.Aggregates
+			asAt = fmt.Sprintf(" as at %s, %d claims open", ex.Date, ex.Open())
+			err = csvout.WriteExtract(*out, ex)
+		}
+	}
+	if err != nil {
 		fmt.Fprintf(stderr, "claimsgen: %v\n", err)
 		return 1
 	}
@@ -210,9 +241,9 @@ func runGenerate(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	fmt.Fprintf(stdout, "%s: wrote %d policies, %d claims, %d transactions, %d triangle rows, %d exposure rows to %s (seed %d)\n",
+	fmt.Fprintf(stdout, "%s: wrote %d policies, %d claims, %d transactions, %d triangle rows, %d exposure rows to %s (seed %d)%s\n",
 		l.Name, len(ds.Policies), len(ds.Claims), len(ds.Transactions),
-		ag.Grid.Origins()*ag.Grid.DevPeriods, len(ag.Exposure), *out, rf.seed)
+		ag.Grid.Cells(), len(ag.Exposure), *out, rf.seed, asAt)
 	return 0
 }
 

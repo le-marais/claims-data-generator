@@ -353,6 +353,48 @@ func TestDownloadMatchesTheCLI(t *testing.T) {
 	}
 }
 
+// A download can be cut at a valuation date, and says so in its name.
+func TestDownloadAtAValuationDate(t *testing.T) {
+	body := generateBody(t)
+	body["valuation_date"] = "1998-12-31"
+	rec := do(t, newTestServer(t), "POST", "/api/download", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename="motor-personal-seed-7-as-at-1998-12-31.zip"` {
+		t.Errorf("Content-Disposition = %q", got)
+	}
+	z, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range z.File {
+		names = append(names, f.Name)
+		if f.Name != "claims.csv" {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), ",OPEN,") || !strings.Contains(string(b), ",CLOSED,") {
+			t.Error("claims.csv should hold open and closed claims")
+		}
+	}
+	if want := []string{"policies.csv", "claims.csv", "transactions.csv", "triangles.csv", "exposure.csv"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("files = %v, want %v", names, want)
+	}
+	body["valuation_date"] = "1998-12-30"
+	if rec := do(t, newTestServer(t), "POST", "/api/download", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "month end") {
+		t.Errorf("mid-month: status = %d, body = %s; want a 400 about the month end", rec.Code, rec.Body.String())
+	}
+}
+
 func TestDownloadRejectsAnInvalidRun(t *testing.T) {
 	body := generateBody(t)
 	body["years"] = 0

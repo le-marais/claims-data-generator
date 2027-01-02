@@ -246,6 +246,70 @@ func TestCheckRejectsABadChoice(t *testing.T) {
 	}
 }
 
+// A valuation date writes the same five files, with only what was known then.
+func TestGenerateAtAValuationDate(t *testing.T) {
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	args := []string{"generate", "--out", dir, "--years", "3", "--initial-book-size", "500", "--seed", "7",
+		"--valuation-date", "1999-12-31", "--section-detail", "--episodes"}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "as at 1999-12-31") {
+		t.Errorf("stdout %q should give the valuation date", stdout.String())
+	}
+	claims := readCSV(t, filepath.Join(dir, "claims.csv"))
+	if got := strings.Join(claims[0], ","); got != "claim_id,policy_id,occurrence_date,report_date,close_date,initial_estimate,status,paid,recovered,outstanding" {
+		t.Fatalf("claims.csv header = %s", got)
+	}
+	statuses := map[string]int{}
+	for _, row := range claims[1:] {
+		statuses[row[6]]++
+		if (row[4] == "") != (row[6] == "OPEN") || row[3] > "1999-12-31" || row[4] > "1999-12-31" {
+			t.Fatalf("claim %v: want a blank close date exactly when open, and no later dates", row)
+		}
+	}
+	if statuses["OPEN"] == 0 || statuses["CLOSED"] == 0 || len(statuses) != 2 {
+		t.Errorf("statuses = %v, want OPEN and CLOSED", statuses)
+	}
+	if got := len(readCSV(t, filepath.Join(dir, "claim_sections.csv"))); got != len(claims) {
+		t.Errorf("claim_sections.csv has %d rows, want %d", got, len(claims))
+	}
+	openEpisodes := 0
+	for _, row := range readCSV(t, filepath.Join(dir, "claim_episodes.csv"))[1:] {
+		if row[3] == "" {
+			openEpisodes++
+		}
+	}
+	if openEpisodes == 0 || openEpisodes > statuses["OPEN"] {
+		t.Errorf("%d open episodes for %d open claims", openEpisodes, statuses["OPEN"])
+	}
+	// 24 observed months: 24 + 23 + ... + 1 cells.
+	if got := len(readCSV(t, filepath.Join(dir, "triangles.csv"))) - 1; got != 300 {
+		t.Errorf("triangles.csv has %d cells, want 300", got)
+	}
+	if got := len(readCSV(t, filepath.Join(dir, "exposure.csv"))) - 1; got != 24 {
+		t.Errorf("exposure.csv has %d months, want 24", got)
+	}
+}
+
+func TestGenerateRejectsABadValuationDate(t *testing.T) {
+	for date, want := range map[string]string{
+		"2007":       "YYYY-MM-DD",
+		"2007-12-30": "2007-12-31",
+		"1997-12-31": "first month",
+	} {
+		out := filepath.Join(t.TempDir(), "output")
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"generate", "--out", out, "--valuation-date", date}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%s: exit code = %d, stderr %q; want 2 mentioning %q", date, code, stderr.String(), want)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Errorf("%s: a rejected run wrote files", date)
+		}
+	}
+}
+
 func TestUnknownCommandFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"frobnicate"}, &stdout, &stderr); code == 0 {

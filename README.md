@@ -11,10 +11,11 @@ from it.
 
 **Before you use the data:**
 
-- **It is fully developed.** Every claim runs to closure, including development
-  after the last accident year, so you can test a reserving method against the
-  true outcome. It is not an extract at a valuation date: to imitate one, keep
-  only what was known by your date (see [Output files](#output-files)).
+- **It is fully developed unless you ask for a valuation date.** Every claim runs
+  to closure, including development after the last accident year. Add
+  `--valuation-date` to get what an insurer would have known at a month end, and
+  compare your reserves with the full run (see
+  [Reserve it at a valuation date](#reserve-it-at-a-valuation-date)).
 - **The presets are illustrative.** They are not industry averages or any
   insurer's data. [Presets](#presets) says which numbers were calibrated and
   which are judgement.
@@ -100,11 +101,6 @@ slowly than in `motor-personal`, so that peril alone drives development.
 `ESTIMATE` rows are movements in the outstanding case estimate, so a claim's
 outstanding case is their running sum.
 
-**To imitate a valuation date,** drop transactions dated after it and claims
-reported after it, treat a later `close_date` as unknown, and in `triangles.csv`
-keep cells where `origin_month + dev_month - 1` is at or before the valuation
-month.
-
 Optional files: `--section-detail` adds `claim_sections.csv` (each claim's
 section of cover) and `exposure_sections.csv` (premium by origin month and
 section). `--episodes` adds `claim_episodes.csv` (each claim's open and close
@@ -112,6 +108,33 @@ dates, with a reopening as episode 2).
 
 [docs/model.md](docs/model.md#monthly-triangles-and-exposure) defines the
 triangle and exposure measures in full.
+
+## Reserve it at a valuation date
+
+Run the same seed twice, once cut at a valuation date and once in full:
+
+```
+./claimsgen generate --seed 42 --valuation-date 2007-12-31 --out ./known
+./claimsgen generate --seed 42 --out ./truth
+```
+
+Set reserves from `known`, then compare them with what the claims in `truth` went
+on to cost. Policy and claim IDs match between the two. The valuation date must be
+a month end. In `known`:
+
+- `policies.csv` holds the policies incepted by the date, and `claims.csv` the
+  claims reported by it. Claims not yet reported are only in `truth`.
+- `claims.csv` has four more columns: `status` (`OPEN` or `CLOSED`), `paid`,
+  `recovered` and `outstanding`. An open claim's `close_date` is blank. A claim
+  reported but not yet opened also has a blank `initial_estimate`.
+- A closed claim may reopen later in `truth`; nothing in `known` says so.
+- `transactions.csv` is numbered afresh, so `transaction_id` does not match
+  `truth`. Gaps in the original numbers would show how many movements were to come.
+- `triangles.csv` stops at the valuation month: cells not yet observed are absent,
+  not zero.
+
+In the browser, choose a year end beside Download CSVs. Books with binders, such
+as `data/property.yaml`, do not support a valuation date yet.
 
 ## Command line options
 
@@ -129,6 +152,7 @@ triangle and exposure measures in full.
 | `--years` | number of calendar years | 10 |
 | `--initial-book-size` | policies written in the first year, or fleets on a fleet book | 20000 |
 | `--origin-basis` | what the monthly triangles and exposure are keyed on: `accident`, `underwriting`, or `binder` for a configuration with annual binders | `accident` |
+| `--valuation-date` | write only what was known at this month end, as `YYYY-MM-DD` | fully developed |
 | `--section-detail`, `--episodes` | also write the optional files above | off |
 
 ## Browser page
@@ -136,7 +160,7 @@ triangle and exposure measures in full.
 `./claimsgen ui` serves a page on your machine only (`--port` changes the port).
 It describes each preset, lets you edit every parameter, and shows per-year
 results, development triangles and distributions. Download CSVs saves the same
-five files the command line writes.
+five files the command line writes, fully developed or as at a year end.
 
 ![The preset description shown before a run](docs/screenshots/ui-preset.png)
 

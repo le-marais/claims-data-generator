@@ -48,18 +48,10 @@ func writeDataset(open opener, ds application.Dataset) error {
 	// contain a comma or newline - so the rows need no CSV quoting and plain
 	// fmt.Sprintf is safe. If a free-text column is ever added, switch to
 	// encoding/csv.
-	if err := writeFile(open, "policies.csv",
-		"policy_id,fleet_id,cover_start,cover_end,sum_insured,excess,risk_factor,premium",
-		len(ds.Policies), func(i int) string {
-			p := ds.Policies[i]
-			return fmt.Sprintf("%d,%d,%s,%s,%s,%s,%s,%s",
-				p.ID, p.FleetID, p.CoverStart, p.CoverEnd, p.SumInsured, p.Excess,
-				FormatRiskFactor(p.RiskFactor), p.Premium)
-		}); err != nil {
+	if err := writePolicies(open, ds); err != nil {
 		return err
 	}
-	if err := writeFile(open, "claims.csv",
-		"claim_id,policy_id,occurrence_date,report_date,close_date,initial_estimate",
+	if err := writeFile(open, "claims.csv", claimsHeader,
 		len(ds.Claims), func(i int) string {
 			c := ds.Claims[i].Record() // claims.csv carries the record only, never the development context
 			return fmt.Sprintf("%d,%d,%s,%s,%s,%s",
@@ -67,18 +59,35 @@ func writeDataset(open opener, ds application.Dataset) error {
 		}); err != nil {
 		return err
 	}
-	if err := writeFile(open, "transactions.csv",
-		"transaction_id,claim_id,date,type,amount",
-		len(ds.Transactions), func(i int) string {
-			tx := ds.Transactions[i]
-			return fmt.Sprintf("%d,%d,%s,%s,%s", tx.ID, tx.ClaimID, tx.Date, tx.Type, tx.Amount)
-		}); err != nil {
+	if err := writeTransactions(open, ds); err != nil {
 		return err
 	}
 	if len(ds.Binders) > 0 {
 		return writeBinderDataset(open, ds)
 	}
 	return nil
+}
+
+const claimsHeader = "claim_id,policy_id,occurrence_date,report_date,close_date,initial_estimate"
+
+func writePolicies(open opener, ds application.Dataset) error {
+	return writeFile(open, "policies.csv",
+		"policy_id,fleet_id,cover_start,cover_end,sum_insured,excess,risk_factor,premium",
+		len(ds.Policies), func(i int) string {
+			p := ds.Policies[i]
+			return fmt.Sprintf("%d,%d,%s,%s,%s,%s,%s,%s",
+				p.ID, p.FleetID, p.CoverStart, p.CoverEnd, p.SumInsured, p.Excess,
+				FormatRiskFactor(p.RiskFactor), p.Premium)
+		})
+}
+
+func writeTransactions(open opener, ds application.Dataset) error {
+	return writeFile(open, "transactions.csv",
+		"transaction_id,claim_id,date,type,amount",
+		len(ds.Transactions), func(i int) string {
+			tx := ds.Transactions[i]
+			return fmt.Sprintf("%d,%d,%s,%s,%s", tx.ID, tx.ClaimID, tx.Date, tx.Type, tx.Amount)
+		})
 }
 
 // FormatRiskFactor renders a risk factor with fixed precision so output is

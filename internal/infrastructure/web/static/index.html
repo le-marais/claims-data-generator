@@ -46,9 +46,12 @@
     <div id="results" hidden>
       <div class="run-bar">
         <div id="run-header"></div>
-        <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
+        <div class="download">
+          <label>Data <select id="valuation-date" title="Fully developed data runs every claim to closure. A valuation date keeps only what an insurer would have known then."></select></label>
+          <button type="button" id="download-btn" title="The five CSVs of the run shown, as one zip.">Download CSVs</button>
+        </div>
       </div>
-      <p class="run-note">Fully developed data: every claim runs to closure. This is not an extract at a valuation date.</p>
+      <p class="run-note">The tabs below show the fully developed run: every claim runs to closure. To reserve it, download the data as at a year end, and keep the fully developed data to compare with.</p>
       <nav class="tabs" id="tabs">
         <button type="button" data-tab="summary" class="active">Summary</button>
         <button type="button" data-tab="triangles">Triangles</button>

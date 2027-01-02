@@ -120,6 +120,15 @@ summary { cursor: pointer; }
 .results { flex: 1; padding: 16px; min-width: 0; }
 #empty-state { color: var(--muted); padding: 48px; text-align: center; }
 .run-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.download { flex: none; display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--text-secondary); }
+.download select {
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--surface-1);
+  border: 1px solid var(--baseline);
+  border-radius: 6px;
+}
 #run-header { font-size: 13px; color: var(--text-secondary); }
 #download-btn {
   flex: none;

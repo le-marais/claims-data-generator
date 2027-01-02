@@ -313,7 +313,7 @@ async function download() {
     const res = await fetch("/api/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(shownRun),
+      body: JSON.stringify({ ...shownRun, valuation_date: $("#valuation-date").value }),
     });
     if (!res.ok) {
       let msg = res.statusText;
@@ -342,6 +342,7 @@ function renderResults(run) {
   $("#empty-state").hidden = true;
   $("#results").hidden = false;
   renderRunHeader(run.run);
+  renderValuationDates(run.run);
   renderSummary(run.summary);
   renderTriangles(run.triangles);
   renderDistributions(run.distributions);
@@ -355,6 +356,25 @@ function renderRunHeader(run) {
     `${run.origin_basis} origin · ` +
     `${fmtInt.format(run.policies)} policies · ${fmtInt.format(run.claims)} claims · ` +
     `${fmtInt.format(run.transactions)} transactions`;
+}
+
+// The download offers each year end of the run, latest first; the CLI takes
+// any month end. A new run keeps the choice if it still has that year.
+function renderValuationDates(run) {
+  const select = $("#valuation-date");
+  const chosen = select.value;
+  const full = document.createElement("option");
+  full.value = "";
+  full.textContent = "Fully developed";
+  const dates = Array.from({ length: run.years }, (_, i) => {
+    const option = document.createElement("option");
+    const year = String(run.start_year + run.years - 1 - i).padStart(4, "0");
+    option.value = `${year}-12-31`;
+    option.textContent = `As at 31 Dec ${year}`;
+    return option;
+  });
+  select.replaceChildren(full, ...dates);
+  if (dates.some((d) => d.value === chosen)) select.value = chosen;
 }
 
 function th(text, tip) {

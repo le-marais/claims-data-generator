@@ -13,9 +13,8 @@ import (
 //
 // triangles.csv holds the incremental monthly grid, one row per cell, ordered
 // by origin month then development month. Development is 1-based and runs to
-// full runoff, so a valuation-date view is a filter on
-// origin_month + dev_month - 1. Every cell is written, zeros included, so the
-// file states the grid's exact extent.
+// full runoff, or to the valuation month for a grid cut at one. Every cell the
+// grid holds is written, zeros included, so the file states its exact extent.
 //
 // exposure.csv holds one row per origin month on the same origin basis.
 func WriteAggregates(dir string, ag application.Aggregates) error {
@@ -28,14 +27,20 @@ func WriteAggregates(dir string, ag application.Aggregates) error {
 
 func writeAggregates(open opener, ag application.Aggregates) error {
 	g := ag.Grid
-	rows := g.Origins() * g.DevPeriods
+	type cell struct{ origin, dev int }
+	cells := make([]cell, 0, g.Cells())
+	for o := range g.Origins() {
+		for d := range g.RowPeriods(o) {
+			cells = append(cells, cell{o, d})
+		}
+	}
 	header := "origin_month,dev_month,paid,paid_net,incurred,reported_count"
 	if g.DeclaredPremiumCents != nil {
 		header += ",declared_premium_cents"
 	}
 	if err := writeFile(open, "triangles.csv", header,
-		rows, func(i int) string {
-			o, d := i/g.DevPeriods, i%g.DevPeriods
+		len(cells), func(i int) string {
+			o, d := cells[i].origin, cells[i].dev
 			line := fmt.Sprintf("%s,%d,%s,%s,%s,%d",
 				g.StartMonth.Add(o), d+1,
 				formatAmount(g.Paid[o][d]),

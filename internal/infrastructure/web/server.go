@@ -19,6 +19,7 @@ import (
 	"github.com/le-marais/claimsgen/internal/application"
 	"github.com/le-marais/claimsgen/internal/domain/lob"
 	"github.com/le-marais/claimsgen/internal/domain/policy"
+	"github.com/le-marais/claimsgen/internal/domain/shared"
 	"github.com/le-marais/claimsgen/internal/domain/triangle"
 	"github.com/le-marais/claimsgen/internal/infrastructure/config"
 	csvout "github.com/le-marais/claimsgen/internal/infrastructure/csv"
@@ -198,15 +199,6 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, req any) *runError {
 	return nil
 }
 
-// decodeAndGenerate runs a request whose body is a run alone.
-func decodeAndGenerate(w http.ResponseWriter, r *http.Request) (run, *runError) {
-	var req generateRequest
-	if rerr := decodeRequest(w, r, &req); rerr != nil {
-		return run{}, rerr
-	}
-	return generate(r.Context(), req)
-}
-
 // generate checks a run request, and generates and aggregates the run.
 // Validation and domain errors and an oversized run are a 400, a run
 // cancelled by the client a 499, and an aggregation failure a 500.
@@ -247,7 +239,12 @@ func generate(ctx context.Context, req generateRequest) (run, *runError) {
 
 // handleGenerate runs a request and returns its analytics for the browser.
 func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
-	res, rerr := decodeAndGenerate(w, r)
+	var req generateRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	res, rerr := generate(r.Context(), req)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return
@@ -287,31 +284,69 @@ func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, checkView(result))
 }
 
-// handleDownload runs a request and returns its five CSVs as one zip archive.
-// The browser sends the request of the run it shows, and the same seed and
-// parameters reproduce that run byte for byte.
+// downloadRequest is a run to download, and optionally the valuation date to
+// cut it at. An empty date downloads the fully developed run.
+type downloadRequest struct {
+	generateRequest
+	ValuationDate string `json:"valuation_date"`
+}
+
+// handleDownload runs a request and returns its five CSVs as one zip archive,
+// fully developed or cut at a valuation date. The browser sends the request of
+// the run it shows, and the same seed and parameters reproduce that run byte
+// for byte.
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
-	res, rerr := decodeAndGenerate(w, r)
+	var req downloadRequest
+	if rerr := decodeRequest(w, r, &req); rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	var date shared.Date
+	if req.ValuationDate != "" {
+		var err error
+		if date, err = shared.ParseDate(req.ValuationDate); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("valuation date: %v", err))
+			return
+		}
+		if err := application.CheckValuationDate(date, req.StartYear); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	res, rerr := generate(r.Context(), req.generateRequest)
 	if rerr != nil {
 		writeError(w, rerr.status, rerr.msg)
 		return
 	}
-	// The archive is built in memory first, so a failure is still a clean 500
+	// The archive is built in memory first, so a failure is still a clean error
 	// rather than a truncated download.
 	var buf bytes.Buffer
-	if err := csvout.WriteZip(&buf, res.ds, res.ag); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+	if date.IsZero() {
+		if err := csvout.WriteZip(&buf, res.ds, res.ag); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else {
+		ex, err := application.CutAt(res.ds, res.ag, date)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := csvout.WriteExtractZip(&buf, ex); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, downloadName(res.req)))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, downloadName(res.req, date)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes()) // a failed write means the client has gone; there is no one left to tell
 }
 
-// downloadName names a run's archive after its line of business and seed,
+// downloadName names a run's archive after its line of business, seed
+// and any valuation date,
 // keeping only characters that are safe in a file name and a header.
-func downloadName(req generateRequest) string {
+func downloadName(req generateRequest, date shared.Date) string {
 	name := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
 			return r
@@ -320,6 +355,9 @@ func downloadName(req generateRequest) string {
 	}, req.Params.Name)
 	if name == "" {
 		name = "claimsgen"
+	}
+	if !date.IsZero() {
+		return fmt.Sprintf("%s-seed-%s-as-at-%s.zip", name, req.Seed, date)
 	}
 	return fmt.Sprintf("%s-seed-%s.zip", name, req.Seed)
 }

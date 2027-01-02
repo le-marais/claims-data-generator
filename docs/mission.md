@@ -24,7 +24,7 @@ One run simulates a class of business and writes five linked CSVs:
 
 Claim events are driven by exposure and policy details, report and settlement lags reflect the class of business, and the data carries the features of a real claims extract: nil claims, reopened claims, salvage and subrogation, and claims inflation across calendar years.
 
-Every claim runs to closure - there is no valuation date - so the fully developed data supports out-of-sample testing of reserving methods. The same seed and parameters always produce byte-identical output.
+Every claim runs to closure, and a run can be cut at a valuation date to what an insurer would have known then, so reserves set on the extract can be tested against the true outcome. The same seed and parameters always produce byte-identical output.
 
 The engine is parameterized per line of business. Personal motor and commercial motor ship as embedded presets, with a demo of an injury claims surge; a new class is a YAML file. The presets are illustrative whole books, not industry averages. Their liability sections are calibrated to develop like the matching CAS Schedule P auto line; their frequencies, severities and physical damage are judgement, and each preset says so.
 
@@ -46,4 +46,4 @@ The third-party (liability) sections of each shipped preset stay inside the P5-P
 
 ## Next
 
-An extract at a valuation date, then more lines of business, each a standard class with a CAS Schedule P line to calibrate its liability development against. Personal and commercial motor are the two auto lines; whether the engine extends to the long-tail lines is a later question. See `docs/roadmap.md` for status and sequencing.
+More lines of business, each a standard class with a CAS Schedule P line to calibrate its liability development against. Personal and commercial motor are the two auto lines; whether the engine extends to the long-tail lines is a later question. See `docs/roadmap.md` for status and sequencing.

@@ -9,7 +9,8 @@ import (
 // WriteEpisodes writes the opt-in claim_episodes.csv into dir, creating it if
 // needed. It has one row per claim episode, in claims.csv order and then
 // episode order: claim_id, the 1-based episode number, and the episode's open
-// and close dates. A reopening is episode 2.
+// and close dates. A reopening is episode 2. An episode still open at a
+// valuation date has a blank close date.
 func WriteEpisodes(dir string, ds application.Dataset) error {
 	open, err := dirOpener(dir)
 	if err != nil {
@@ -30,6 +31,6 @@ func writeEpisodes(open opener, ds application.Dataset) error {
 		len(rows), func(i int) string {
 			c := ds.Claims[rows[i].claim]
 			ep := c.Episodes[rows[i].episode]
-			return fmt.Sprintf("%d,%d,%s,%s", c.ID, rows[i].episode+1, ep.Open, ep.Close)
+			return fmt.Sprintf("%d,%d,%s,%s", c.ID, rows[i].episode+1, ep.Open, dateOrBlank(ep.Close))
 		})
 }

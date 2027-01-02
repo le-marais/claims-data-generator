@@ -185,7 +185,7 @@ stateDiagram-v2
 
 A closed claim can reopen once: the case is re-raised a lognormal lag (`lag_median_days`, `lag_sigma`) after the first close, a second episode develops and pays an additional amount, and the claim closes for good. The reopen's additional cost is `estimate_factor` times the claim's ultimate with `LN(estimate_sigma)` noise, capped at the cover the claim has left on own damage and on a section with a `limit` (a claim already paid up to its sum insured or its limit does not reopen), and the second close lag comes from the same close-lag regime as the first. A nil claim that reopens pays in its second episode. claims.csv shows the final close date; the reopen is visible in transactions as the case re-raised after a release to zero. Setting the reopen probability to 0 switches reopening off.
 
-There is no valuation date: every claim runs to closure, which supports out-of-sample testing of reserving methods.
+The simulation has no valuation date: every claim runs to closure. An extract at a valuation date is cut from the finished run (see "Valuation date" below), so the run it came from is the true outcome to test a reserving method against.
 
 ### Case estimates and payments
 
@@ -347,9 +347,9 @@ Cells are **incremental**, not cumulative - the movement in that development
 month - so they aggregate up by simple addition: sum cells into quarters or
 years, or take a running sum along a row for the cumulative triangle. Development
 months are numbered from 1, where 1 is the origin month itself, and run to full
-runoff, so the file includes development after the run window ends. For a
-valuation-date view, keep only the rows where `origin_month + dev_month - 1` is
-at or before the valuation month. Every cell is written, zeros included, so the
+runoff, so the file includes development after the run window ends. With
+`--valuation-date` it holds only the rows where `origin_month + dev_month - 1`
+is at or before the valuation month. Every cell is written, zeros included, so the
 grid's extent is explicit.
 
 `paid` is gross of recoveries, `paid_net` subtracts salvage and subrogation, and
@@ -379,6 +379,29 @@ twelve origin months carry a full policy-year of premium against a fraction of
 a policy-year of claims and read as immature by construction. The accident
 basis does not have this asymmetry: exposure and claims are both truncated the
 same way at the end of the window.
+
+### Valuation date
+
+`--valuation-date` cuts the finished run at a month end and writes only what an
+insurer would have held then. It draws nothing, so the run behind it is the same
+run with or without it.
+
+- A policy is known once its cover starts, and a claim once it is reported.
+- A claim shows the episodes opened by the date. It is open from its report until
+  its latest episode closes, and a claim closed by the date that reopens later
+  shows as closed. Paid, recovered and outstanding are folded from its
+  transactions to the date. A claim reported when the office is shut is opened on
+  the next business day, so at the date it can be reported with no case yet.
+- Claim IDs follow report order, so the known claims are numbered from 1 without
+  gaps. Transactions are renumbered, because they are numbered claim by claim and
+  the gaps would show how many movements each claim has to come. Policy IDs are
+  kept so the two runs join, so a cut inside an underwriting year leaves gaps where
+  policies have not incepted yet.
+- The triangle keeps the cells up to the valuation month and the exposure its
+  origin months. The date must be a month end so both are whole months.
+- On a book with binders or premium reporting, what is known of a policy depends
+  on the declarations processed, not its inception, so a valuation date is an
+  error there.
 
 ## Parameters per line of business
 
